@@ -1,11 +1,17 @@
+import type { Scope } from "../bridge/Lifecycle";
 import { MediaType } from "white-web-sdk";
 import { call, syncCall, asyncCall, scopedCall} from "../bridge"
 
 export class SDKCallbackHandler {
     private mediaCall = call;
-    constructor(taskScoped = false) {
-        if (taskScoped) this.mediaCall = scopedCall();
+    private initializationCall = call;
+    constructor(taskScoped = false, scope?: Scope) {
+        if (taskScoped) { this.mediaCall = scopedCall(); this.initializationCall = scopedCall(scope); }
     }
+    onInitializationStateChange = (event: any) => {
+        this.initializationCall("sdk.initializationStateChange", event);
+    }
+
     onPostMessage = (message: string) => {
         call("sdk.postMessage", message);
     }

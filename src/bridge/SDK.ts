@@ -1,3 +1,4 @@
+import * as InitializationSdk from "white-web-sdk";
 import { currentScope, documentId, failure, inScope, lifecycle, Task } from "./Lifecycle";
 import { withDynamicConfigDefaults, splitNativeConfiguration, resolveNativeConfiguration } from "./DynamicConfigParameters";
 import { hookCreateElement } from '../utils/ImgError';
@@ -820,7 +821,7 @@ class SDKBridge {
                     disableMagixEventDispatchLimit: joinRoomParams.disableMagixEventDispatchLimit !== undefined || remote?.disableMagixEventDispatchLimit !== undefined
                         ? parameters.disableMagixEventDispatchLimit : effectiveMultiViews,
                 };
-            }), {...roomCallbackHandler, ...new SDKCallbackHandler(true)});
+            }), {...roomCallbackHandler, ...new SDKCallbackHandler(true, task.scope)});
             acquiredRoom = aRoom;
             task.object = aRoom;
             disposers.push(() => {
@@ -830,6 +831,7 @@ class SDKBridge {
             });
             if (task.cancelled) throw new Error("Cancelled");
             room = aRoom;
+            const reportInitialization = (InitializationSdk as any).reportInitializationStateChange;
             let roomState = aRoom.state;
             if (aRoom.useMultiViews) {
                 const effectiveWindowParams = resolveNativeConfiguration(windowParams || {}, aRoom.dynamicConfig?.windowManager);
@@ -877,8 +879,13 @@ class SDKBridge {
                     if (task.cancelled) throw new Error("Cancelled");
                     window.appliancePlugin = plugin;
                     roomLogger?.info("[Bridge] ApplianceMultiPlugin.getInstance success");
+                } else {
+                    reportInitialization?.(aRoom, "appliancePluginInit", "skipped", "bridge", { reasonCode: "Disabled" });
                 }
             } else {
+                reportInitialization?.(aRoom, "windowManagerMount", "skipped", "bridge", { reasonCode: "SingleView" });
+                reportInitialization?.(aRoom, "appliancePluginInit", "skipped", "bridge", { reasonCode: "SingleView" });
+                reportInitialization?.(aRoom, "slideInit", "skipped", "bridge", { reasonCode: "SingleView" });
                 aRoom.bindHtmlElement(divRef() as HTMLDivElement);
                 joiningCursor?.setRoom(aRoom);
                 roomState = { ...roomState, ...createPageState(roomState.sceneState) };
