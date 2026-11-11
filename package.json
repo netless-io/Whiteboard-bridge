@@ -34,7 +34,7 @@
         "test:room-api-results": "node scripts/test-room-api-results.js",
         "test:preparation-cancellation": "node scripts/test-preparation-cancellation.js",
         "test:dynamic-config-runtime": "node scripts/test-dynamic-config-runtime.js",
-        "test:appliance-worker-urls": "node scripts/test-appliance-worker-urls.js && node scripts/test-appliance-worker-chunks.js"
+        "test:appliance-worker-urls": "node scripts/test-appliance-worker-urls.js && node scripts/test-appliance-worker-chunks.js && node scripts/test-rbush-webview.js"
     },
     "resolutions": {
         "**/video.js": "7.10.0"
