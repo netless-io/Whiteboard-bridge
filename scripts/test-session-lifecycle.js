@@ -285,9 +285,12 @@ assert.equal(envelope.value,'document');assert.equal(envelope.scope.generation,0
 process.stdout.write('PASS sync native URL return, document envelope and unchanged RTC payload\n');
 
 // Room/Player media callbacks retain their source across asynchronous replacement.
+const timingModule={exports:{}};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync(require('path').join(__dirname,'../src/native/RoomInitializationTiming.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2019}}).outputText,
+ {module:timingModule,exports:timingModule.exports,console});
 const mediaModule={exports:{}};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(require('path').join(__dirname,'../src/native/SDKCallbackHandler.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2019}}).outputText,
- {module:mediaModule,exports:mediaModule.exports,require(){return adapter;},console});
+ {module:mediaModule,exports:mediaModule.exports,require(name){return name==='./RoomInitializationTiming'?timingModule.exports:adapter;},console});
 const mediaOwner=new Lifecycle();const mediaTask=mediaOwner.begin('room',scope(41),()=>{});
 const media=moduleObject.exports.inScope(scope(41),()=>new mediaModule.exports.SDKCallbackHandler(true));
 media.onPPTMediaPause('old-shape','audio');assert.equal(wire.at(-1).data.scope.generation,41);

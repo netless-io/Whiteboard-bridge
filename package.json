@@ -10,6 +10,7 @@
     "scripts": {
         "bundle": "webpack",
         "test:room-preparation": "node scripts/test-room-preparation.js",
+        "test:room-initialization-progress": "node scripts/test-room-initialization-progress.js",
         "test:preload-completion": "node scripts/test-preload-completion.js",
         "prebundle": "node scripts/check-model-preload-sdk.js && yarn sync-foundation-worker",
         "prebuild": "node scripts/check-model-preload-sdk.js && yarn sync-foundation-worker",
@@ -21,7 +22,7 @@
         "sync-foundation-worker": "yarn sync-foundation-worker:generate && yarn patch-foundation-worker",
         "build": "tsc && webpack --mode production && touch ./build/$(git rev-parse --short HEAD) && git status -s >> ./build/$(git rev-parse --short HEAD)",
         "buildDev": "tsc && webpack --mode development && touch ./build/$(git rev-parse --short HEAD) && git status -s >> ./build/$(git rev-parse --short HEAD)",
-        "check": "tsc && yarn test:websocket-hook && yarn test:room-preparation && yarn test:preload-completion && yarn test:appliance-worker-urls && yarn test:session-lifecycle && yarn test:room-api-results && yarn test:preparation-cancellation && yarn test:background-image-view-id && yarn test:slide-performance-defaults && yarn test:unified-page-control && yarn test:dynamic-config-runtime",
+        "check": "tsc && yarn test:websocket-hook && yarn test:room-initialization-progress && yarn test:room-preparation && yarn test:preload-completion && yarn test:appliance-worker-urls && yarn test:session-lifecycle && yarn test:room-api-results && yarn test:preparation-cancellation && yarn test:background-image-view-id && yarn test:slide-performance-defaults && yarn test:unified-page-control && yarn test:dynamic-config-runtime",
         "test:websocket-hook": "node scripts/test-websocket-hook.js",
         "precy:server": "yarn sync-foundation-worker",
         "cy:server": "webpack-dev-server --mode development --host localhost --port 8760",

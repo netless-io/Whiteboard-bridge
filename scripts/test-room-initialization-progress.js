@@ -1,0 +1,26 @@
+const fs=require("fs"),path=require("path"),vm=require("vm"),assert=require("assert/strict"),ts=require("typescript");
+const delivered=[];
+function load(name){const mod={exports:{}};const source=fs.readFileSync(path.join(__dirname,"../src/native",name+".ts"),"utf8");
+ const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2019}}).outputText;
+ vm.runInNewContext(js,{module:mod,exports:mod.exports,console,require(id){
+  if(id==="./RoomInitializationTiming")return load("RoomInitializationTiming");
+  if(id==="white-web-sdk")return {};
+  if(id==="../bridge")return {call:(...x)=>delivered.push(x),scopedCall:scope=>(...x)=>delivered.push([scope,...x])};
+  throw Error(id);
+ }});return mod.exports;}
+const {SDKCallbackHandler}=load("SDKCallbackHandler"),scope={documentId:"doc",generation:1};
+const start={roomUUID:"room",stage:"joinRoom",status:"start",timestamp:1000.5,elapsedMs:0};
+const handler=new SDKCallbackHandler(true,scope,985);
+handler.onRoomInitializationProgress(start);
+let event=delivered.at(-1)[2];assert.equal(event.nativeElapsedMs,15.5);assert.equal(event.elapsedMs,0);assert(!("nativeElapsedMs" in start));
+handler.onRoomInitializationProgress({...start,stage:"appliancePluginInit",status:"success",timestamp:1320,elapsedMs:320.25});
+event=delivered.at(-1)[2];assert.equal(event.nativeElapsedMs,335.75);
+handler.onRoomInitializationProgress({...start,stage:"slideInit",status:"success",timestamp:900000,elapsedMs:400.5});
+assert.equal(delivered.at(-1)[2].nativeElapsedMs,416,"later wall-clock changes do not move the T0 offset");
+const next=new SDKCallbackHandler(true,{...scope,generation:2},2000);
+next.onRoomInitializationProgress({...start,timestamp:2004});assert.equal(delivered.at(-1)[2].nativeElapsedMs,4);
+const web=new SDKCallbackHandler();web.onRoomInitializationProgress(start);assert(!("nativeElapsedMs" in delivered.at(-1)[1]));
+const adjusted=new SDKCallbackHandler(true,scope,1100);adjusted.onRoomInitializationProgress(start);
+assert.equal(delivered.at(-1)[2].nativeElapsedMs,0,"backward clock adjustment is bounded and warned");
+assert.deepEqual(Object.keys(event).sort(),["roomUUID","stage","status","timestamp","elapsedMs","nativeElapsedMs"].sort());
+console.log("PASS actual SDK callback: source endpoint, T0 offset, fractional durations, clock adjustments, new join isolation and Web omission");
