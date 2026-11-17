@@ -27,3 +27,10 @@
 ## TODO
 
 - [ ] 由于 promise then/catch 模式，出现内部错误时，没有进入 catch 回调的问题，需要更改为 await/async 写法，并通过测试。
+
+
+### Native Slide AppOptions (unreleased source)
+
+`src/bridge/SlideAppOptions.ts` owns the complete JSON-only contract (34 keys). SDK setup validates types, optional values, nested fixedFrameSize and the new numeric ranges before installing plugins. Native callback functions use the existing listener/RTC/PCM channels; function keys in slideAppOptions are rejected. RTC registrations live for the SDK and validate each scoped Room notification.
+
+Run `yarn test:slide-app-options`, `yarn test:slide-performance-defaults` and `yarn test:session-lifecycle` for the relevant contracts. The installed/pinned app-slide is still 0.2.109: PR #83's eight added mappings need an upstream release that actually contains that PR, followed by a package/lock update and rebuilt Native assets. The npm 0.2.110 package released before the PR is insufficient. No new embedded assets or published versions are included in this source change.

@@ -129,7 +129,7 @@ async function main() {
             mergeLocalLogOptions: value => value, enableReport() {}, hookCreateElement() {},
             createPlugins: () => ({ setPluginContext() {} }),
             videoPlugin: {}, audioPlugin: {}, videoPlugin2: {}, audioPlugin2: {}, videoJsPlugin: () => ({}),
-            resolveSlidePerformanceOptions: () => ({}), addHooksSlide() {}, logger() {},
+            resolveNativeSlideAppOptions: () => ({}), addHooksSlide() {}, logger() {},
             validateBackgroundImageLoadOptions() {}, bindLocalLogStateChange() {}, convertBound: value => value,
             divRef: () => ({}), createAppState: () => ({}), createPageState: () => ({}),
             addManagerListener(manager) { window.manager = manager; if (options.failListener) throw Error('listener failed'); },

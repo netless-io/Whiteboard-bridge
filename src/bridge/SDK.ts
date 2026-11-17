@@ -3,7 +3,7 @@ import { withDynamicConfigDefaults, splitNativeConfiguration, resolveNativeConfi
 import { hookCreateElement } from '../utils/ImgError';
 import {CursorTool} from "@netless/cursor-tool";
 import { registerAsyn } from '.';
-import { NativeSDKConfig, NativeJoinRoomParams, NativeReplayParams, AppRegisterParams, NativeSlideAppOptions } from "@netless/whiteboard-bridge-types";
+import { NativeSDKConfig, NativeJoinRoomParams, NativeReplayParams, AppRegisterParams } from "@netless/whiteboard-bridge-types";
 import type { DynamicConfigOptions } from "white-web-sdk";
 import {WhiteWebSdk, Room, Player, createPlugins, PlayerPhase, setAsyncModuleLoadMode, AsyncModuleLoadMode} from "white-web-sdk";
 import {videoPlugin} from "@netless/white-video-plugin";
@@ -12,7 +12,6 @@ import {videoPlugin2} from "@netless/white-video-plugin2";
 import {audioPlugin2} from "@netless/white-audio-plugin2";
 import {videoJsPlugin} from "@netless/video-js-plugin";
 import SlideApp, { addHooks as addHooksSlide, usePlugin}  from "@netless/app-slide";
-import type { AppOptions as AppSlideOptions } from "@netless/app-slide";
 import { EffectPlugin, MixingPlugin } from '@netless/slide-rtc-plugin';
 import { MountParams, WindowManager } from "@netless/window-manager";
 import { SyncedStorePlugin } from "@netless/synced-store";
@@ -32,10 +31,7 @@ import {
     validateHasBackgroundImageParams,
 } from "./BackgroundImageViewId";
 import { RoomPreparation, resolveBuiltinAppPreloadKinds, resolveApplianceOptionsForRoom } from "./RoomPreparation";
-import type {
-    NativeSlidePerformanceOptions,
-} from "./SlidePerformanceDefaults";
-import { resolveSlidePerformanceOptions } from "./SlidePerformanceDefaults";
+import { NativeSlideAppOptions, resolveNativeSlideAppOptions } from "./SlideAppOptions";
 import { RoomCallbackHandler } from "../native/RoomCallbackHandler";
 import { addBridgeLogHook, createPageState } from "../utils/Funs";
 import { lastSchedule, ReplayerCallbackHandler, ReplayerCallbackHandlerImp } from "../native/ReplayerCallbackHandler";
@@ -82,7 +78,8 @@ type NativeBuiltinAppOptions = {
     presentation?: NativePresentationAppOptions;
 };
 
-type NativeSDKConfigWithPresentation = NativeSDKConfig & {
+type NativeSDKConfigWithPresentation = Omit<NativeSDKConfig, "slideAppOptions"> & {
+    slideAppOptions?: NativeSlideAppOptions;
     disableDeviceInputs?: boolean;
     /** Opt in to the Gateway model hint and speculative download; default false. */
     enableModelPreload?: boolean;
@@ -587,6 +584,7 @@ class SDKBridge {
         // A new Native facade may use the existing SDK configuration, but never the old Room.
         if (sdk && configurationJson === sdkConfigurationJson) { callback?.("{}"); return; }
         if (lifecycle.state !== "idle") throw new Error("Busy");
+        const slideAppOptions = resolveNativeSlideAppOptions(navigator.userAgent, config.slideAppOptions);
         const urlInterrupter = config.enableInterrupterAPI ? (url: string) => {
             const modifyUrl: string = sdkCallbackHandler.onUrlInterrupter(url);
             if (modifyUrl.length > 0) {
@@ -676,13 +674,6 @@ class SDKBridge {
         }
         window.plugins = plugins;
 
-        const slideAppOptions = (config.slideAppOptions || {}) as NativeSlideAppOptions &
-            NativeSlidePerformanceOptions &
-            Pick<AppSlideOptions, "enableScale" | "syncEventQueuePolicy" | "navigationButtonMode" | "enableSharedMediaVolume">;
-        const slidePerformanceOptions = resolveSlidePerformanceOptions(
-            navigator.userAgent,
-            slideAppOptions,
-        );
         const slideKind = "Slide";
         WindowManager.register({
             kind: slideKind,
@@ -692,11 +683,6 @@ class SDKBridge {
                 },
                 urlInterrupter: slideUrlInterrupter,
                 ...slideAppOptions,
-                enableSharedMediaVolume: slideAppOptions.enableSharedMediaVolume ?? false,
-                minFPS: slidePerformanceOptions.minFPS,
-                maxFPS: slidePerformanceOptions.maxFPS,
-                resolution: slidePerformanceOptions.resolution,
-                maxResolutionLevel: slidePerformanceOptions.maxResolutionLevel,
                 onResourceMaxRetries: (url: string, error: Error) => {
                     sdkCallbackHandler.onSlideResourceMaxRetries(url, error);
                 },

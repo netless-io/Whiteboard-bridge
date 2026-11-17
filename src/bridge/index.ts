@@ -71,7 +71,9 @@ export function scopedCall(scope = currentScope()): CallFunction {
     return (method, value) => inScope(scope, () => call(method, value));
 }
 export function scopedHandler(namespace: string, handler: any): any {
-    const source = namespace === "sdk" ? undefined : currentScope();
+    // RTC handlers live for the SDK, while their individual notifications belong to a Room.
+    // Retain flat legacy Native calls; scoped callers must supply a current Room marker.
+    const source = namespace === "sdk" || namespace === "rtc" ? undefined : currentScope();
     const result: any = {};
     for (const key of Object.keys(handler)) {
         if (key === "call" || typeof handler[key] !== "function") continue;
@@ -86,7 +88,7 @@ export function scopedHandler(namespace: string, handler: any): any {
             const roomSdkMethod = namespace === "sdk" && (key === "hasBackgroundImage" || key === "reloadBackgroundImage");
             const isClose = key === "disconnect" || key === "stop";
             if ((source && (!sameScope(source, scope) || !lifecycle.accepts(scope, isClose))) ||
-                (scope && scope.documentId !== documentId) || (roomSdkMethod && !lifecycle.accepts(scope))) {
+                (scope && scope.documentId !== documentId) || ((roomSdkMethod || (namespace === "rtc" && marker)) && !lifecycle.accepts(scope))) {
                 if (reply) reply(failure("StaleScope"));
                 return failure("StaleScope");
             }
