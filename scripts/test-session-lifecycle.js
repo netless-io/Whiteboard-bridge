@@ -80,6 +80,27 @@ test('automatic reconnect keeps owner active; terminal event never frees it', as
   owner.phase(task,'connected');assert.equal(owner.state,'active');owner.phase(task,'disconnected');
   assert.equal(owner.state,'blocked');assert.throws(()=>owner.begin('room',scope(2),()=>{}),/Busy/);
 });
+test('Native leave waits for an idempotent Web disconnect already draining the same Room', async () => {
+  const {owner,task}=active();let finish,cleaned=0,calls=0;
+  const existing=new Promise(resolve=>finish=resolve);
+  task.object.phase='disconnecting';
+  task.object.disconnect=()=>{calls++;return existing;};
+  task.disposers.push(()=>cleaned++);
+  const close=owner.leave(scope(1));await flush();
+  assert.equal(calls,1);assert.equal(cleaned,0);assert.equal(owner.state,'closing');
+  assert.strictEqual(owner.leave(scope(1)),close);
+  task.object.phase='disconnected';finish();await close;
+  assert.equal(cleaned,1);assert.equal(owner.state,'idle');
+});
+test('an existing Web disconnect failure still blocks replacement after Native leave', async () => {
+  const {owner,task}=active();let fail;
+  const existing=new Promise((resolve,reject)=>fail=reject);
+  task.object.phase='disconnecting';task.object.disconnect=()=>existing;
+  const close=owner.leave(scope(1));const rejected=assert.rejects(close,/close failed/);await flush();
+  task.object.phase='disconnected';fail(new Error('close failed'));await rejected;
+  assert.equal(owner.state,'blocked');
+  assert.throws(()=>owner.begin('room',scope(2),()=>{}),/Busy/);
+});
 test('exit during automatic reconnect waits for recovery, then disconnects before reuse', async () => {
   const {owner,task,closes}=active();task.object.phase='reconnecting';
   const close=owner.leave(scope(1));await flush();
