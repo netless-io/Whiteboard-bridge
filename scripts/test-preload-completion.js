@@ -18,9 +18,10 @@ const { collectPreloadResults, preloadSuccess, configurationKey } = mod.exports;
     assert.notEqual(configurationKey({ preloadBuiltinApps: [] }), configurationKey({}));
     console.log('PASS preload completion waits enabled tasks, combines warnings once, preserves original result and configuration identity');
     const source = ts.createSourceFile('SDK.ts', fs.readFileSync(path.join(__dirname, '../src/bridge/SDK.ts'), 'utf8'), ts.ScriptTarget.Latest, true);
-    let observe, register;
+    let observe, register, resolveOptions;
     (function visit(node) {
         if (ts.isPropertyDeclaration(node) && node.name.getText(source) === 'observePreload') observe = node.initializer.getText(source);
+        if (ts.isVariableDeclaration(node) && node.name.getText(source) === 'slideAppOptions') resolveOptions = node.initializer.getText(source);
         if (ts.isCallExpression(node) && node.expression.getText(source) === 'WindowManager.register' && node.arguments[0].getText(source).includes('kind: slideKind')) register = node.getText(source);
         ts.forEachChild(node, visit);
     })(source);
@@ -38,11 +39,23 @@ const { collectPreloadResults, preloadSuccess, configurationKey } = mod.exports;
     observeHandler(config, value => replies.push(JSON.parse(value))); await Promise.resolve();
     assert.deepEqual(replies[2], preloadSuccess());
     console.log('PASS actual observePreload rejects wrong config and late SDK results');
-    for (const slideAppOptions of [{}, { enableSharedMediaVolume: false }, { enableSharedMediaVolume: true }]) {
+    const optionsModule = { exports: {} };
+    const optionsCode = require('esbuild').buildSync({
+        entryPoints: [path.join(__dirname, '../src/bridge/SlideAppOptions.ts')],
+        bundle: true, platform: 'node', format: 'cjs', target: 'node14', write: false,
+    }).outputFiles[0].text;
+    Function('module', 'exports', optionsCode)(optionsModule, optionsModule.exports);
+    assert.ok(resolveOptions, 'SDK.create resolves the Native Slide options');
+    for (const input of [{}, { enableSharedMediaVolume: false }, { enableSharedMediaVolume: true }]) {
+        // SDK.create resolves the Native options before registering Slide.
+        const slideAppOptions = vm.runInNewContext(compile('globalThis.options = ' + resolveOptions), {
+            resolveNativeSlideAppOptions: optionsModule.exports.resolveNativeSlideAppOptions,
+            navigator: { userAgent: '' }, config: { slideAppOptions: input },
+        });
         let registered;
         vm.runInNewContext(compile(register), { WindowManager: { register: value => registered = value }, slideKind: 'Slide', slideAppOptions,
             slidePerformanceOptions: {}, slideUrlInterrupter: undefined, addHooksSlide: undefined, sdkCallbackHandler: {}, SlideApp: {} });
-        assert.equal(registered.appOptions.enableSharedMediaVolume, slideAppOptions.enableSharedMediaVolume === true);
+        assert.equal(registered.appOptions.enableSharedMediaVolume, input.enableSharedMediaVolume === true);
         assert.equal(typeof registered.appOptions.enableSharedMediaVolume, 'boolean');
     }
     console.log('PASS actual Slide registration defaults shared media volume to false and preserves true/false');
