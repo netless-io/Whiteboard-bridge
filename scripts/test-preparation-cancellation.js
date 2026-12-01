@@ -20,6 +20,7 @@ function environment(stage) {
     const sdk = { prepareRoomResources: () => resources.task, __nativePreparation: preparation, async joinRoom() { transports++; return stage === 'resources' ? resources.task : room; } };
     const handler = { exports: {} };
     vm.runInNewContext(compile('module.exports = ' + joinSource), { module: handler, sdk, lifecycle: owner, currentScope: () => scope(1),
+        InitializationSdk: {},
         nativeConfig: { enableAppliancePlugin: true, useMultiViews: true }, cursorAdapter: undefined, room: undefined, window: {},
         splitNativeConfiguration: input => ({ defaults: {}, explicit: input }), resolveNativeConfiguration: input => input, withDynamicConfigDefaults: (a, b) => ({ ...a, ...b }),
         RoomCallbackHandler: class {}, SDKCallbackHandler: class {}, WindowManager: { supportAppliancePlugin: true },

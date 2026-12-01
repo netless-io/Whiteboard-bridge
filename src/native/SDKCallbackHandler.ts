@@ -1,11 +1,21 @@
+import type { Scope } from "../bridge/Lifecycle";
+import { RoomInitializationTiming } from "./RoomInitializationTiming";
+import type { RoomInitializationProgressEvent } from "white-web-sdk";
 import { MediaType } from "white-web-sdk";
 import { call, syncCall, asyncCall, scopedCall} from "../bridge"
 
 export class SDKCallbackHandler {
     private mediaCall = call;
-    constructor(taskScoped = false) {
-        if (taskScoped) this.mediaCall = scopedCall();
+    private initializationCall = call;
+    private initializationTiming: RoomInitializationTiming;
+    constructor(taskScoped = false, scope?: Scope, nativeStartMs?: unknown) {
+        this.initializationTiming = new RoomInitializationTiming(nativeStartMs);
+        if (taskScoped) { this.mediaCall = scopedCall(); this.initializationCall = scopedCall(scope); }
     }
+    onRoomInitializationProgress = (event: RoomInitializationProgressEvent) => {
+        this.initializationCall("sdk.roomInitializationProgress", { ...this.initializationTiming.event(event) });
+    }
+
     onPostMessage = (message: string) => {
         call("sdk.postMessage", message);
     }

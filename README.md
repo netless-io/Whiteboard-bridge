@@ -18,6 +18,8 @@
 
 在本项目中，时间单位都与 js 习惯保持一致，使用毫秒为单位；iOS 习惯为秒，在 iOS 侧进行转换。
 
+Native 入房计时从公开 Native `joinRoom()` 入口开始，调用后发生的资源准备计入耗时。内部字段 `__nativeTags.initializationStartMs` 使用 Unix 毫秒。Bridge 接受正的安全整数或由十进制数字组成的等值字符串，兼容 iOS 的数字和 Android、Harmony 的字符串。字段缺失或无效时，初始化事件保留 `timestamp` 和 `elapsedMs`，省略 `nativeElapsedMs`。
+
 ### DSBridge 使用
 
 `dsBridge.registerAsyn`方法中，不使用`Promise`，使用`.then()`写法。
@@ -27,3 +29,12 @@
 ## TODO
 
 - [ ] 由于 promise then/catch 模式，出现内部错误时，没有进入 catch 回调的问题，需要更改为 await/async 写法，并通过测试。
+
+
+### Native Slide AppOptions
+
+`src/bridge/SlideAppOptions.ts` owns the complete JSON-only contract (34 keys). SDK setup validates types, optional values, nested fixedFrameSize and the new numeric ranges before installing plugins. Native callback functions use the existing listener/RTC/PCM channels. SDK setup rejects function keys in `slideAppOptions`. RTC handlers live for the SDK. The iOS, Android and Harmony transports add `__whiteScope` on Native-to-Bridge Room notifications, and Bridge validates the document and Room generation of each scoped notification.
+
+Bridge pins `@netless/app-slide` to `0.2.111`. The Native Slide options accepted at runtime are defined in `src/bridge/SlideAppOptions.ts`. The published `@netless/whiteboard-bridge-types@0.1.13` declares `debug` and `showRenderError`. An unknown key or invalid value fails SDK initialization and is returned through the scoped setup callback.
+
+Run `yarn test:slide-app-options`, `yarn test:slide-performance-defaults` and `yarn test:session-lifecycle` to check these contracts.

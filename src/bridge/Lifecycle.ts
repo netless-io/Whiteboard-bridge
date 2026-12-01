@@ -120,7 +120,11 @@ export class Lifecycle {
                 };
             });
         }
-        if (room.phase !== "connected") throw new Error("CloseUnconfirmed");
+        // A Web caller may already be draining the same Room when Native
+        // leave arrives. An idempotent disconnect returns that existing work;
+        // await it before cleanup instead of tearing down its pending queue.
+        // SDKs that reject reentry still fail closed through this await.
+        if (room.phase !== "connected" && room.phase !== "disconnecting") throw new Error("CloseUnconfirmed");
         if (task.abandoned && task.transportCleanupStarted) return;
         task.transportCleanupStarted = true;
         task.disconnecting = true;

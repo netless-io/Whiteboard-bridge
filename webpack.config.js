@@ -176,7 +176,6 @@ module.exports = (env, argv) => {
   config.cache.buildDependencies.config.push(sdkEntry);
   if (argv.mode === 'development') {
     config.output.filename = '[name].[hash].js';
-    config.module.rules[0].exclude = /node_modules/;
   }
   config.plugins.push(new DefinePlugin({
     'process.env.NODE_ENV': JSON.stringify(argv.mode),

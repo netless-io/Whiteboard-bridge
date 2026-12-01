@@ -80,6 +80,27 @@ test('automatic reconnect keeps owner active; terminal event never frees it', as
   owner.phase(task,'connected');assert.equal(owner.state,'active');owner.phase(task,'disconnected');
   assert.equal(owner.state,'blocked');assert.throws(()=>owner.begin('room',scope(2),()=>{}),/Busy/);
 });
+test('Native leave waits for an idempotent Web disconnect already draining the same Room', async () => {
+  const {owner,task}=active();let finish,cleaned=0,calls=0;
+  const existing=new Promise(resolve=>finish=resolve);
+  task.object.phase='disconnecting';
+  task.object.disconnect=()=>{calls++;return existing;};
+  task.disposers.push(()=>cleaned++);
+  const close=owner.leave(scope(1));await flush();
+  assert.equal(calls,1);assert.equal(cleaned,0);assert.equal(owner.state,'closing');
+  assert.strictEqual(owner.leave(scope(1)),close);
+  task.object.phase='disconnected';finish();await close;
+  assert.equal(cleaned,1);assert.equal(owner.state,'idle');
+});
+test('an existing Web disconnect failure still blocks replacement after Native leave', async () => {
+  const {owner,task}=active();let fail;
+  const existing=new Promise((resolve,reject)=>fail=reject);
+  task.object.phase='disconnecting';task.object.disconnect=()=>existing;
+  const close=owner.leave(scope(1));const rejected=assert.rejects(close,/close failed/);await flush();
+  task.object.phase='disconnected';fail(new Error('close failed'));await rejected;
+  assert.equal(owner.state,'blocked');
+  assert.throws(()=>owner.begin('room',scope(2),()=>{}),/Busy/);
+});
 test('exit during automatic reconnect waits for recovery, then disconnects before reuse', async () => {
   const {owner,task,closes}=active();task.object.phase='reconnecting';
   const close=owner.leave(scope(1));await flush();
@@ -285,9 +306,12 @@ assert.equal(envelope.value,'document');assert.equal(envelope.scope.generation,0
 process.stdout.write('PASS sync native URL return, document envelope and unchanged RTC payload\n');
 
 // Room/Player media callbacks retain their source across asynchronous replacement.
+const timingModule={exports:{}};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync(require('path').join(__dirname,'../src/native/RoomInitializationTiming.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2019}}).outputText,
+ {module:timingModule,exports:timingModule.exports,console});
 const mediaModule={exports:{}};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(require('path').join(__dirname,'../src/native/SDKCallbackHandler.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2019}}).outputText,
- {module:mediaModule,exports:mediaModule.exports,require(){return adapter;},console});
+ {module:mediaModule,exports:mediaModule.exports,require(name){return name==='./RoomInitializationTiming'?timingModule.exports:adapter;},console});
 const mediaOwner=new Lifecycle();const mediaTask=mediaOwner.begin('room',scope(41),()=>{});
 const media=moduleObject.exports.inScope(scope(41),()=>new mediaModule.exports.SDKCallbackHandler(true));
 media.onPPTMediaPause('old-shape','audio');assert.equal(wire.at(-1).data.scope.generation,41);
@@ -299,7 +323,7 @@ assert.equal(wire.at(-1).args.data.scope.generation,0);
 process.stdout.write('PASS task media scope survives replacement; global log and synchronous URL remain global\n');
 // Execute the production setup admission prefix: JSON key order is not a configuration change.
 const sdkSource=fs.readFileSync(require('path').join(__dirname,'../src/bridge/SDK.ts'),'utf8');
-const setupPrefix=sdkSource.split('newWhiteSdk = (config: NativeSDKConfigWithPresentation, callback?: (value: string) => void) => {')[1].split('        const urlInterrupter')[0];
+const setupPrefix=sdkSource.split('newWhiteSdk = (config: NativeSDKConfigWithPresentation, callback?: (value: string) => void) => {')[1].split('        const slideAppOptions')[0];
 const completionModule={exports:{}};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(require('path').join(__dirname,'../src/bridge/PreloadCompletion.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2019}}).outputText,
  {module:completionModule,exports:completionModule.exports});

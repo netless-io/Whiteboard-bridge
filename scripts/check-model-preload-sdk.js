@@ -3,7 +3,11 @@ const path = require("path");
 
 function npmEntry(name) {
     const packageDirectory = path.resolve(__dirname, "../node_modules", name);
-    if (name !== "white-web-sdk" && fs.realpathSync(packageDirectory) !== packageDirectory) {
+    // Explicit local device verification may link the unpublished plugin.
+    // Registry-only validation remains the default for normal/release builds.
+    const localAppliance = name === "@netless/appliance-plugin" &&
+        process.env.WHITEBOARD_BRIDGE_LOCAL_APPLIANCE === "1";
+    if (name !== "white-web-sdk" && !localAppliance && fs.realpathSync(packageDirectory) !== packageDirectory) {
         throw new Error("Bridge dependencies must be installed from npm, without package symlinks: " + name);
     }
     return require.resolve(name);
