@@ -1109,15 +1109,15 @@
   resolved "https://registry.npmjs.org/@juggle/resize-observer/-/resize-observer-3.3.1.tgz"
   integrity sha512-zMM9Ds+SawiUkakS7y94Ymqx+S0ORzpG3frZirN3l+UlXUmSUR7hF4wxCVqW+ei94JzV5kt0uXBcoOEAuiydrw==
 
-"@netless/app-slide@0.2.109":
-  version "0.2.109"
-  resolved "https://registry.npmjs.org/@netless/app-slide/-/app-slide-0.2.109.tgz#3b8ea75aa7c1b781bb95a1057cf581428b920de3"
-  integrity sha512-MEHcq7ut+Qjl9ClrgJhLGwTAY4aMK1RnpIJtxm8eZksKWxJRiD8rXkwZVpGYLXz+TpHUlLbueZMHaqVFlo1gdg==
+"@netless/app-slide@0.2.111":
+  version "0.2.111"
+  resolved "https://registry.npmjs.org/@netless/app-slide/-/app-slide-0.2.111.tgz#42deffcfb717964d4af267b592611eaa8b9c15e0"
+  integrity sha512-43zuOk79MFeXCqg3cZH0f9tNzDWgD3bhSFr5fhfEFcmJ3feGBKFXZyQucEAGZJS62lKfyg7OXbRcTgyI/TcPvQ==
 
-"@netless/appliance-plugin@1.1.49":
-  version "1.1.49"
-  resolved "https://registry.npmjs.org/@netless/appliance-plugin/-/appliance-plugin-1.1.49.tgz#edf38626d273bb4634079a15c9939d4debba281d"
-  integrity sha512-64PE3PdTxX7HI8d8RY4hqBr3664aq8BZrC5Lq7xln+p51bg9KASbqqvGH/W/Pb9DcG8/rCrkQzW16xfjs/yx2w==
+"@netless/appliance-plugin@1.1.50":
+  version "1.1.50"
+  resolved "https://registry.npmjs.org/@netless/appliance-plugin/-/appliance-plugin-1.1.50.tgz#5c5d644d19647b556a55b3674452c1a4d32fffd0"
+  integrity sha512-xtCWj2kSpNRm2uti6WS0mlYg7fccOQFlAM+3MRV8OBFauMoM64V3Wp/QN+m7zvKAlFDIEYUjRlKeasqWvARk/w==
   dependencies:
     clipper-lib "^6.4.2"
     dom-to-image "^2.6.0"
@@ -1222,10 +1222,10 @@
   resolved "https://registry.npmjs.org/@netless/whiteboard-bridge-types/-/whiteboard-bridge-types-0.1.13.tgz"
   integrity sha512-ZfJt/fD824oqLFW6Jl09cpWB9t30G+lwSUzLiWI1PpakhdlxX3lC9XMH8FtWGghYbzzXFEDh6Ay2N02F87II7g==
 
-"@netless/window-manager@1.0.29":
-  version "1.0.29"
-  resolved "https://registry.npmjs.org/@netless/window-manager/-/window-manager-1.0.29.tgz#61591a2b0c9a710595e335343a6ee8410c534980"
-  integrity sha512-yOd2S8a218rQXvxd6eAuB0kC2aTAhug7/sRDfSK3X6z50nHHrQWDSoWe1zlWr8f7IL6NGItf5tWoBRfwvRz3iQ==
+"@netless/window-manager@1.0.30":
+  version "1.0.30"
+  resolved "https://registry.npmjs.org/@netless/window-manager/-/window-manager-1.0.30.tgz#1b371a9ead1d8be92a6afbe1d18bf5aaccbb7978"
+  integrity sha512-aqxRQ9UL7oVU5bipI7PBzj2FN1e0Xl3E3lnz6Vv5vV5Lcvtsk1Uv3Fa/PFBq9mHRfG78F1XR38GqEhQppOkfiw==
   dependencies:
     "@juggle/resize-observer" "^3.3.1"
     "@netless/telebox-insider" "0.3.2"
@@ -6827,10 +6827,10 @@ which@^2.0.1:
   dependencies:
     isexe "^2.0.0"
 
-white-web-sdk@2.16.63:
-  version "2.16.63"
-  resolved "https://registry.npmjs.org/white-web-sdk/-/white-web-sdk-2.16.63.tgz#df1e65277c7ca408480a5322db30238864e84ba5"
-  integrity sha512-LnJo7gS3Ds821kiONP0bbi5/0XFCdkMW5UYEw6R8Ui15Kh1rsAJuk/H8ny/9un05jE3asM6akp5ckBkw+Z6hXg==
+white-web-sdk@2.16.64:
+  version "2.16.64"
+  resolved "https://registry.npmjs.org/white-web-sdk/-/white-web-sdk-2.16.64.tgz#f021402fe14af4d9683f4e185c659207e71a2916"
+  integrity sha512-6k7FxH4JLysVjtXgavMuZZuw9nEPMV4SYY4dF6j2tbeQdJb/iSfYFg5iBGoiWfSIcPtjS+f5one5XeMBBD9/zw==
   dependencies:
     "@juggle/resize-observer" "^3.3.1"
     "@netless/canvas-polyfill" "^0.0.4"
