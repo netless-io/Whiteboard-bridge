@@ -85,7 +85,8 @@ export function scopedHandler(namespace: string, handler: any): any {
             const reply = callback && ((value: any) => callback({ scope: scope || { documentId, generation: 0 }, value }));
             const isCreate = namespace === "sdk" && (key === "joinRoom" || key === "replayRoom");
             const isLeave = namespace === "sdk" && key === "leaveRoom";
-            const roomSdkMethod = namespace === "sdk" && (key === "hasBackgroundImage" || key === "reloadBackgroundImage");
+            const roomSdkMethod = namespace === "sdk" &&
+                (key === "hasBackgroundImage" || key === "reloadBackgroundImage" || key === "getSlideVolume");
             const isClose = key === "disconnect" || key === "stop";
             if ((source && (!sameScope(source, scope) || !lifecycle.accepts(scope, isClose))) ||
                 (scope && scope.documentId !== documentId) || ((roomSdkMethod || (namespace === "rtc" && marker)) && !lifecycle.accepts(scope))) {

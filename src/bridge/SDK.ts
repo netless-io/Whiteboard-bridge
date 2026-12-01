@@ -11,7 +11,7 @@ import {audioPlugin} from "@netless/white-audio-plugin";
 import {videoPlugin2} from "@netless/white-video-plugin2";
 import {audioPlugin2} from "@netless/white-audio-plugin2";
 import {videoJsPlugin} from "@netless/video-js-plugin";
-import SlideApp, { addHooks as addHooksSlide, usePlugin}  from "@netless/app-slide";
+import SlideApp, { addHooks as addHooksSlide, Slide, usePlugin } from "@netless/app-slide";
 import { EffectPlugin, MixingPlugin } from '@netless/slide-rtc-plugin';
 import { MountParams, WindowManager } from "@netless/window-manager";
 import { SyncedStorePlugin } from "@netless/synced-store";
@@ -561,6 +561,10 @@ class SDKBridge {
     };
 
     getLifecycle = (callback: any) => callback(JSON.stringify({documentId}));
+
+    getSlideVolume = (callback: (value: string) => void) => {
+        callback(JSON.stringify({ volume: Slide.volumeAdjuster.volume }));
+    };
 
     leaveRoom = (callback: any) => {
         lifecycle.leave(currentScope()).then(() => callback(JSON.stringify({closed: true})),
