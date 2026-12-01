@@ -23,4 +23,23 @@ const web=new SDKCallbackHandler();web.onRoomInitializationProgress(start);asser
 const adjusted=new SDKCallbackHandler(true,scope,1100);adjusted.onRoomInitializationProgress(start);
 assert.equal(delivered.at(-1)[2].nativeElapsedMs,0,"backward clock adjustment is bounded and warned");
 assert.deepEqual(Object.keys(event).sort(),["roomUUID","stage","status","timestamp","elapsedMs","nativeElapsedMs"].sort());
-console.log("PASS actual SDK callback: source endpoint, T0 offset, fractional durations, clock adjustments, new join isolation and Web omission");
+
+const unixMs = 1796120000000;
+const epochStart = {...start, timestamp: unixMs + 37.5};
+for (const nativeStart of [unixMs, String(unixMs)]) {
+    new SDKCallbackHandler(true, scope, nativeStart).onRoomInitializationProgress(epochStart);
+    assert.equal(delivered.at(-1)[2].nativeElapsedMs, 37.5);
+}
+
+const invalidStarts = [
+    undefined, null, true, false, 0, -1, 1.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1,
+    "", " ", "0", "-1", "1.5", "1e3", "0x10", "12ms", "9007199254740993", [], {},
+];
+for (const nativeStart of invalidStarts) {
+    const invalid = new SDKCallbackHandler(true, scope, nativeStart);
+    invalid.onRoomInitializationProgress(epochStart);
+    assert.deepEqual(delivered.at(-1).slice(0, 2), [scope, "sdk.roomInitializationProgress"]);
+    assert.deepEqual({...delivered.at(-1)[2]}, epochStart, `Invalid Native T0 ${JSON.stringify(nativeStart)}`);
+}
+
+console.log("PASS actual SDK callback: source endpoint, valid Native wire formats, invalid T0 omission, fractional durations, clock adjustments, new join isolation and Web omission");

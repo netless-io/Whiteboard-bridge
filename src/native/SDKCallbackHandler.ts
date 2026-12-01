@@ -8,7 +8,7 @@ export class SDKCallbackHandler {
     private mediaCall = call;
     private initializationCall = call;
     private initializationTiming: RoomInitializationTiming;
-    constructor(taskScoped = false, scope?: Scope, nativeStartMs?: number) {
+    constructor(taskScoped = false, scope?: Scope, nativeStartMs?: unknown) {
         this.initializationTiming = new RoomInitializationTiming(nativeStartMs);
         if (taskScoped) { this.mediaCall = scopedCall(); this.initializationCall = scopedCall(scope); }
     }

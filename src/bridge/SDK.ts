@@ -54,6 +54,7 @@ import { PCMProxy } from '../PCMProxy';
 interface ExtraNativeJoinRoomParams {
   appliancePluginOptions?: Record<string, any>;
   windowParams?: NativeWindowParams;
+  __nativeTags?: { initializationStartMs?: unknown };
 }
 
 type NativePresentationViewport = {
@@ -811,7 +812,7 @@ class SDKBridge {
                         ? parameters.disableMagixEventDispatchLimit : effectiveMultiViews,
                 };
             }), {...roomCallbackHandler, ...new SDKCallbackHandler(true, task.scope,
-                Number((nativeParams as any).__nativeTags?.initializationStartMs))});
+                nativeParams.__nativeTags?.initializationStartMs)});
             acquiredRoom = aRoom;
             task.object = aRoom;
             disposers.push(() => {
