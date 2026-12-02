@@ -191,6 +191,43 @@ function querySlidePageState(manager: WindowManager, appId?: unknown): SlidePage
     };
 }
 
+type SlideRecoveryAppResult = {
+    slide?: () => { readonly slideId: string } | undefined;
+    recoverSlideSync?: () => Promise<void>;
+};
+
+async function recoverSlideSync(manager: WindowManager | undefined, appId: unknown, slideId: unknown): Promise<string> {
+    if (typeof appId !== "string" || !appId.trim() || typeof slideId !== "string" || !slideId.trim()) {
+        return failure("SLIDE_SYNC_RECOVERY_INVALID_ARGUMENT", "appId and slideId are required");
+    }
+    if (!manager) {
+        return failure("SLIDE_SYNC_RECOVERY_NOT_READY", "WindowManager is still initializing");
+    }
+    const app = manager.queryOne(appId);
+    if (!app && manager.apps?.[appId]?.kind === "Slide") {
+        return failure("SLIDE_SYNC_RECOVERY_NOT_READY", "Slide window is still initializing");
+    }
+    if (app?.kind !== "Slide") {
+        return failure("SLIDE_SYNC_RECOVERY_INSTANCE_INVALIDATED", "The original Slide window is unavailable");
+    }
+    const result = app.appResult as unknown as SlideRecoveryAppResult | undefined;
+    if (!result) {
+        return failure("SLIDE_SYNC_RECOVERY_NOT_READY", "Slide app is still initializing");
+    }
+    if (typeof result.recoverSlideSync !== "function") {
+        return failure("SLIDE_SYNC_RECOVERY_UNSUPPORTED", "This app-slide build lacks synchronized recovery");
+    }
+    const slide = result.slide?.();
+    if (!slide) {
+        return failure("SLIDE_SYNC_RECOVERY_NOT_READY", "Slide instance is still initializing");
+    }
+    if (slide.slideId !== slideId) {
+        return failure("SLIDE_SYNC_RECOVERY_INSTANCE_INVALIDATED", "The original Slide instance was replaced");
+    }
+    await result.recoverSlideSync();
+    return JSON.stringify({});
+}
+
 export class RoomBridge {
     private call = scopedCall();
     setWindowManagerAttributes = (attributes: any) => {
@@ -683,6 +720,22 @@ export class RoomAsyncBridge {
         getPageStateOuter(window.manager, options || {})
             .then(value => responseCallback(JSON.stringify(value)))
             .catch(error => responseCallback(JSON.stringify({ __error: { message: error.message, jsStack: error.stack } })));
+    }
+
+    recoverSlideSync = (...args: unknown[]) => {
+        const responseCallback = args.pop();
+        if (typeof responseCallback !== "function") return;
+        const [appId, slideId] = args;
+        return recoverSlideSync(window.manager, appId, slideId).then(value => responseCallback(value), (error: unknown) => {
+            const details = error as { code?: unknown; errorType?: unknown; message?: unknown; stack?: unknown } | null | undefined;
+            // Slide's errors may cross an ES5 or WebView boundary.
+            const code = [details?.code, details?.errorType].find(value => typeof value === "string" && value);
+            responseCallback(JSON.stringify({ __error: {
+                code: code || "SLIDE_SYNC_RECOVERY_FAILED",
+                message: typeof details?.message === "string" ? details.message : String(error),
+                jsStack: typeof details?.stack === "string" ? details.stack : undefined,
+            } }));
+        });
     }
 
     querySlidePageState = (appId: string | undefined, responseCallback: any) => {
