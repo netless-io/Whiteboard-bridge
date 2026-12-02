@@ -96,8 +96,16 @@ async function main() {
   assert.equal(replies, 0, 'reply after the recovery Promise settles');
   assert.deepEqual(lookups, [appId]);
   settle();
-  await pending;
-  assert.equal(replies, 1); checks++;
+  let retryTimer;
+  try {
+    const timeout = new Promise((_, reject) => {
+      retryTimer = setTimeout(() => reject(new Error('recoverSlideSync did not reply after recovery settled')), 500);
+    });
+    await Promise.race([pending, timeout]);
+    assert.equal(replies, 1); checks++;
+  } finally {
+    clearTimeout(retryTimer);
+  }
   for (const [reason, code] of [
     [{ code: 'SLIDE_SYNC_RECOVERY_UNAVAILABLE', message: 'state missing', stack: 'foreign realm stack' }, 'SLIDE_SYNC_RECOVERY_UNAVAILABLE'],
     [{ code: 'SLIDE_SYNC_RECOVERY_CANCELLED', message: 'cancelled' }, 'SLIDE_SYNC_RECOVERY_CANCELLED'],
