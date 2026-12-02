@@ -46,8 +46,9 @@ import { RtcAudioEffectClient } from '../RtcAudioEffectClient';
 import { prepare } from '@netless/white-prepare';
 import { collectPreloadResults, configurationKey, preloadSuccess, PreloadResult } from './PreloadCompletion';
 
-import { ApplianceMultiPlugin, prepareApplianceRendering } from '@netless/appliance-plugin';
+import { ApplianceAdaptor, ApplianceMultiPlugin, ApplianceSinglePlugin, prepareApplianceRendering } from '@netless/appliance-plugin';
 import { getApplianceWorkerUrls } from './ApplianceWorkerUrls';
+import { prepareDiagramRuntime } from './ApplianceDiagrams';
 import { createWorkerInstance as createFoundationWorkerInstance } from '../FoundationWorkerFactory';
 import { PCMProxy } from '../PCMProxy';
 
@@ -86,6 +87,7 @@ type NativeSDKConfigWithPresentation = Omit<NativeSDKConfig, "slideAppOptions"> 
     enableModelPreload?: boolean;
     /** Explicit appliance probe/Worker preparation; default false. Requires enableAppliancePlugin. */
     enablePreLoadAppliancePlugin?: boolean;
+    enableApplianceDiagrams?: boolean;
     /** Explicit App class warmup only. Omitted / [] disables it. */
     preloadBuiltinApps?: readonly string[];
     dynamicConfig?: DynamicConfigOptions;
@@ -447,7 +449,7 @@ function toBuiltinAppOptions(options?: NativeBuiltinAppOptions) {
             disableCameraTransform: presentation.disableCameraTransform,
             maxCameraScale: presentation.maxCameraScale,
             viewport: presentation.viewport,
-            justDocsViewReadonly: presentation.justDocsViewReadonly,
+            justDocsViewReadonly: presentation.justDocsViewReadonly ? true as const : undefined,
             useScrollbar: presentation.useScrollbar,
             debounceSync: presentation.debounceSync,
             goToPageByClick: presentation.goToPageByClick,
@@ -456,41 +458,46 @@ function toBuiltinAppOptions(options?: NativeBuiltinAppOptions) {
     };
 }
 
-async function mountWindowManager(room: Room, handler: RoomCallbackHandler | ReplayerCallbackHandler, windowParams?: NativeWindowParams, setup = nativeConfig, task?: Task) {
-    const roomLogger = (room as unknown as { logger?: { info(message: string): void; error(message: string): void } }).logger;
-    const windowLayers = splitNativeConfiguration(windowParams || {});
-    const { builtinAppOptions, ...restWindowParams } = windowLayers.explicit;
-    const setupLayers = splitNativeConfiguration<Partial<NativeSDKConfigWithPresentation>>(setup || {});
-    const presentation = builtinAppOptions?.presentation ?? setup?.presentationAppOptions;
-    roomLogger?.info("[Bridge] WindowManager.mount start");
-    let manager: WindowManager | undefined;
-    try {
-        manager = await WindowManager.mount(withDynamicConfigDefaults({
-            containerSizeRatio: 9/16,
-            chessboard: true,
-            cursor: !!cursorAdapter,
-            ...windowLayers.defaults,
-        }, {
-            ...(setupLayers.explicit.userCursor !== undefined ? { cursor: !!setupLayers.explicit.userCursor } : {}),
-            ...(setupLayers.explicit.enableAppliancePlugin !== undefined ? { supportAppliancePlugin: setupLayers.explicit.enableAppliancePlugin } : {}),
-            ...restWindowParams,
-            builtinAppOptions: toBuiltinAppOptions(
-                presentation ? { presentation } : undefined
-            ),
-            container: divRef(),
-            room,
-        } as MountParams));
-        roomLogger?.info("[Bridge] WindowManager.mount success");
-        if (!task?.cancelled) inScope(task?.scope, () => addManagerListener(manager!, logger, handler));
-        return manager;
-    } catch (error) {
-        if (manager) {
-            try { manager.destroy(); } catch (cleanupError) { console.warn("[Bridge] failed to clean mount", cleanupError); }
-            if (window.manager === manager) window.manager = undefined;
-        }
-        roomLogger?.error(`[Bridge] WindowManager.mount failed: ${error?.message || error}`);
-        throw error;
+function windowOptions(windowParams: NativeWindowParams | undefined, setup: NativeSDKConfigWithPresentation,
+                       cursor: boolean, dynamic?: object) {
+    const layers = splitNativeConfiguration(windowParams || {});
+    const { builtinAppOptions, ...explicit } = layers.explicit;
+    const sdk = splitNativeConfiguration(setup);
+    const defaults = { containerSizeRatio: 9 / 16, chessboard: true, cursor, ...layers.defaults };
+    const overrides = {
+        ...(sdk.explicit.userCursor !== undefined ? { cursor: !!sdk.explicit.userCursor } : {}),
+        ...explicit,
+    };
+    return resolveNativeConfiguration({
+        ...defaults,
+        ...overrides,
+        __nativeConfigDefaults: Object.keys(defaults).filter(key => !Object.prototype.hasOwnProperty.call(overrides, key)),
+        builtinAppOptions: toBuiltinAppOptions(
+            builtinAppOptions?.presentation ? builtinAppOptions : { presentation: setup.presentationAppOptions }
+        ),
+    }, dynamic) as Omit<MountParams, "room">;
+
+}
+
+function roomPlugins(multiViews: boolean, appliance: boolean) {
+    return [
+        ...(multiViews ? [WindowManager] : []),
+        ...(appliance ? [multiViews ? ApplianceMultiPlugin : ApplianceSinglePlugin] : []),
+    ];
+}
+
+function installFullscreen(task: Task, fullscreen: boolean) {
+    const previous = window.fullScreen;
+    window.fullScreen = fullscreen;
+    const style = fullscreen ? document.createElement("style") : undefined;
+    if (style) {
+        style.textContent = ".telebox-titlebar,.telebox-max-titlebar-maximized,.netless-app-slide-footer,.telebox-footer-wrap,.telebox-titlebar-wrap{display:none}";
+        document.body.appendChild(style);
     }
+    task.disposers.push(() => {
+        style?.remove();
+        window.fullScreen = previous;
+    });
 }
 
 class SDKBridge {
@@ -614,7 +621,7 @@ class SDKBridge {
             callback?.(failure(error.message));
             return;
         }
-        const { log, __nativeConfigDefaults, __nativeTags, __platform, __netlessUA, initializeOriginsStates, useMultiViews, userCursor, enableInterrupterAPI, routeBackup, enableRtcIntercept, enableRtcAudioEffectIntercept, enableSlideInterrupterAPI, enableImgErrorCallback, enableIFramePlugin, enableSyncedStore, enableAppliancePlugin, enablePreLoadAppliancePlugin, appliancePluginOptions, presentationAppOptions, backgroundImageLoadOptions, preloadBuiltinApps, ...restConfig } = config;
+        const { log, __nativeConfigDefaults, __nativeTags, __platform, __netlessUA, initializeOriginsStates, useMultiViews, userCursor, enableInterrupterAPI, routeBackup, enableRtcIntercept, enableRtcAudioEffectIntercept, enableSlideInterrupterAPI, enableImgErrorCallback, enableIFramePlugin, enableSyncedStore, enableAppliancePlugin, enablePreLoadAppliancePlugin, enableApplianceDiagrams, appliancePluginOptions, presentationAppOptions, backgroundImageLoadOptions, preloadBuiltinApps, ...restConfig } = config;
         const whiteSdkConfig = mergeLocalLogOptions(restConfig);
         const enablePcmDataCallback = (config as any).enablePcmDataCallback || false;
 
@@ -710,7 +717,6 @@ class SDKBridge {
         const invisiblePlugins = [
             ...enableIFramePlugin ? [IframeBridge as any] : [],
             ...enableSyncedStore ? [SyncedStorePlugin as any] : [],
-            ...enableAppliancePlugin ? [ApplianceMultiPlugin as any] : [],
         ];
 
         const wrappedComponents = [
@@ -741,6 +747,10 @@ class SDKBridge {
                         .catch(() => ({ state: "warn" as const, message: "内置 App 类预加载失败，将在实际使用时重试" })));
                 }
                 if (enableAppliancePlugin && enablePreLoadAppliancePlugin === true) {
+                    if (enableApplianceDiagrams) {
+                        tasks.push(prepareDiagramRuntime().then(preloadSuccess)
+                            .catch(() => ({ state: "warn" as const, message: "图表预加载失败，将在入房时重试" })));
+                    }
                     const preparation = new RoomPreparation(options => prepareApplianceRendering(options as any, true, console));
                     (preparingSdk as any).__nativePreparation = preparation;
                     (window as any).__whitePreparation = preparation.status;
@@ -777,14 +787,24 @@ class SDKBridge {
         const setup = nativeConfig!;
         const joiningCursor = cursorAdapter;
         const disposers = task.disposers;
-        let acquiredRoom: Room | undefined;
+        let boundManager: WindowManager | undefined;
+        let boundAppliance: typeof window.appliancePlugin;
         try {
             const nativeLayers = splitNativeConfiguration(nativeParams);
             const {timeout: defaultTimeout, cameraBound: defaultCameraBound, windowParams: defaultWindowParams, nativeWebSocket: defaultSocket, appliancePluginOptions: defaultPlugin, ...nativeJoinDefaults} = nativeLayers.defaults;
             const {timeout = 45000, cameraBound, windowParams, disableCameraTransform, nativeWebSocket, appliancePluginOptions, ...joinRoomParams} = nativeLayers.explicit;
             const setupLayers = splitNativeConfiguration(setup);
             const {useMultiViews, enableSyncedStore} = setup;
-            const invisiblePlugins = [...useMultiViews ? [WindowManager as any] : []];
+            const enableAppliance = !!setup.enableAppliancePlugin;
+            const mountOptions = windowOptions(windowParams, setup, !!joiningCursor);
+            const appliance: ApplianceAdaptor = {
+                callbacks: {
+                    onBackgroundImageLoadEvent: (event: BackgroundImageLoadEvent) =>
+                        inScope(task.scope, () => postBackgroundImageLoadEvent(event)),
+                    onInitLoadingChange: (event: Parameters<typeof postApplianceInitLoadingChange>[0]) =>
+                        inScope(task.scope, () => postApplianceInitLoadingChange(event)),
+                },
+            };
             window.nativeWebSocket = nativeWebSocket;
             const roomCallbackHandler = new RoomCallbackHandler(task);
             task.transportStarted = true;
@@ -797,81 +817,70 @@ class SDKBridge {
                 ...(setupLayers.explicit.disableDeviceInputs !== undefined ? { disableDeviceInputs: setupLayers.explicit.disableDeviceInputs } : {}),
                 disableCameraTransform,
                 ...joinRoomParams,
-                invisiblePlugins,
                 cursorAdapter: useMultiViews ? undefined : joiningCursor,
+                container: divRef() as HTMLDivElement,
+                windowManager: mountOptions,
+                appliance: enableAppliance ? appliance : undefined,
+                integration: {
+                    beforeWindowManager: async displayer => {
+                        const connectingRoom = displayer as Room;
+                        task.object = connectingRoom;
+                        disposers.push(() => {
+                            if (window.room === connectingRoom) window.room = undefined;
+                            if (room === connectingRoom) room = undefined;
+                            if (window.manager === boundManager) window.manager = undefined;
+                            if (window.appliancePlugin === boundAppliance) window.appliancePlugin = undefined;
+                        });
+                        if (task.cancelled) throw new Error("Cancelled");
+                        if (connectingRoom.useMultiViews) {
+                            Object.assign(mountOptions, windowOptions(windowParams, setup, !!joiningCursor, connectingRoom.dynamicConfig?.windowManager));
+                            if (enableAppliance && mountOptions.supportAppliancePlugin === false) {
+                                throw new Error("Appliance Plugin requires supportAppliancePlugin=true");
+                            }
+                            installFullscreen(task, !!mountOptions.fullscreen);
+                        }
+                        if (enableAppliance) {
+                            const preparation: RoomPreparation | undefined = (joiningSdk as any).__nativePreparation;
+                            appliance.options = await (preparation
+                                ? preparation.resolveForRoom(setup, nativeParams, connectingRoom.dynamicConfig)
+                                : resolveApplianceOptionsForRoom(setup, nativeParams, connectingRoom.dynamicConfig)) as ApplianceAdaptor["options"];
+                            if (setup.enableApplianceDiagrams) await prepareDiagramRuntime();
+                        }
+                        if (task.cancelled) throw new Error("Cancelled");
+                    },
+                    afterWindowManager: displayer => {
+                        if (task.cancelled) throw new Error("Cancelled");
+                        const manager = displayer.windowManager as WindowManager | undefined;
+                        if (!manager) return;
+                        boundManager = manager;
+                        inScope(task.scope, () => addManagerListener(manager, logger, roomCallbackHandler));
+                        if (mountOptions.fullscreen) manager.setMaximized(true);
+                    },
+                },
                 cameraBound: convertBound(cameraBound),
             }, (parameters, remote) => {
                 const effectiveMultiViews = !!parameters.useMultiViews;
-                const plugins = parameters.invisiblePlugins || [];
                 return {
                     ...parameters,
-                    invisiblePlugins: effectiveMultiViews && !plugins.includes(WindowManager as any)
-                        ? [...plugins, WindowManager as any] : plugins,
+                    invisiblePlugins: roomPlugins(effectiveMultiViews, enableAppliance),
+                    windowManager: mountOptions,
+                    appliance: enableAppliance ? appliance : undefined,
                     cursorAdapter: effectiveMultiViews ? undefined : joiningCursor,
                     disableMagixEventDispatchLimit: joinRoomParams.disableMagixEventDispatchLimit !== undefined || remote?.disableMagixEventDispatchLimit !== undefined
                         ? parameters.disableMagixEventDispatchLimit : effectiveMultiViews,
                 };
             }), {...roomCallbackHandler, ...new SDKCallbackHandler(true, task.scope,
                 nativeParams.__nativeTags?.initializationStartMs)});
-            acquiredRoom = aRoom;
-            task.object = aRoom;
-            disposers.push(() => {
-                if (!aRoom.useMultiViews) aRoom.bindHtmlElement(null);
-                if (window.room === aRoom) window.room = undefined;
-                if (room === aRoom) room = undefined;
-            });
             if (task.cancelled) throw new Error("Cancelled");
             room = aRoom;
-            let roomState = aRoom.state;
-            if (aRoom.useMultiViews) {
-                const effectiveWindowParams = resolveNativeConfiguration(windowParams || {}, aRoom.dynamicConfig?.windowManager);
-                const fullscreen = (effectiveWindowParams as any).fullscreen;
-                const previousFullscreen = window.fullScreen;
-                window.fullScreen = fullscreen;
-                let fullscreenStyle: HTMLStyleElement | undefined;
-                disposers.push(() => {
-                    fullscreenStyle?.remove();
-                    if (room === aRoom) window.fullScreen = previousFullscreen;
-                });
-                if (fullscreen) {
-                    fullscreenStyle = document.createElement("style");
-                    fullscreenStyle.textContent = `
-                        .telebox-titlebar, .telebox-max-titlebar-maximized,.netless-app-slide-footer, .telebox-footer-wrap, .telebox-titlebar-wrap { display: none }
-                    `;
-                    document.body.appendChild(fullscreenStyle);
-                }
-                const manager = await mountWindowManager(aRoom, roomCallbackHandler, windowParams, setup, task);
-                disposers.push(() => {
-                    try { manager.destroy(); }
-                    finally { if (window.manager === manager) window.manager = undefined; }
-                });
-                if (task.cancelled) throw new Error("Cancelled");
-                roomState = { ...roomState, ...{ windowBoxState: manager.boxState, cameraState: manager.cameraState, sceneState: manager.sceneState, pageState: manager.pageState, appState: createAppState() } };
-                if (fullscreen) manager.setMaximized(true);
-                if (setup.enableAppliancePlugin) {
-                    if (WindowManager.supportAppliancePlugin === false) throw new Error("Appliance Plugin requires supportAppliancePlugin=true");
-                    if (task.cancelled) throw new Error("Cancelled");
-                    const preparation: RoomPreparation | undefined = (joiningSdk as any).__nativePreparation;
-                    const preparedPluginOptions = await (preparation
-                        ? preparation.resolveForRoom(setup, nativeParams, aRoom.dynamicConfig)
-                        : resolveApplianceOptionsForRoom(setup, nativeParams, aRoom.dynamicConfig));
-                    if (task.cancelled) throw new Error("Cancelled");
-                    const roomLogger = (aRoom as unknown as { logger?: { info(message: string): void; error(message: string): void } }).logger;
-                    roomLogger?.info("[Bridge] ApplianceMultiPlugin.getInstance start");
-                    const plugin = await ApplianceMultiPlugin.getInstance(manager, {
-                        options: preparedPluginOptions as any,
-                        callbacks: { onBackgroundImageLoadEvent: event => inScope(task.scope, () => postBackgroundImageLoadEvent(event)), onInitLoadingChange: event => inScope(task.scope, () => postApplianceInitLoadingChange(event)) },
-                    });
-                    disposers.push(async () => {
-                        try { await plugin.destroy(); }
-                        finally { if (window.appliancePlugin === plugin) window.appliancePlugin = undefined; }
-                    });
-                    if (task.cancelled) throw new Error("Cancelled");
-                    window.appliancePlugin = plugin;
-                    roomLogger?.info("[Bridge] ApplianceMultiPlugin.getInstance success");
-                }
+            boundAppliance = aRoom.appliance as typeof window.appliancePlugin;
+            window.appliancePlugin = boundAppliance;
+            const manager = aRoom.windowManager as WindowManager | undefined;
+            let roomState: Room["state"] & { windowBoxState?: string; pageState?: unknown; appState?: unknown } = aRoom.state;
+            if (manager) {
+                roomState = { ...roomState, windowBoxState: manager.boxState, cameraState: manager.cameraState,
+                    sceneState: manager.sceneState, pageState: manager.pageState, appState: createAppState() };
             } else {
-                aRoom.bindHtmlElement(divRef() as HTMLDivElement);
                 joiningCursor?.setRoom(aRoom);
                 roomState = { ...roomState, ...createPageState(roomState.sceneState) };
             }
@@ -904,30 +913,43 @@ class SDKBridge {
         const {step = 500, cameraBound, mediaURL, windowParams, ...replayParams} = nativeParams;
         const setup = nativeConfig!;
         const {useMultiViews, enableSyncedStore} = setup;
-        let replayCallbackHandler: ReplayerCallbackHandler;
-        let mounting: Promise<void> | undefined;
-        const phaseChangeHook = (displayer: Room, phase: PlayerPhase) => {
-            lifecycle.phase(task, phase);
-            if (task.cancelled || !useMultiViews || mounting || window.manager ||
-                (phase !== PlayerPhase.Pause && phase !== PlayerPhase.Playing)) return;
-            mounting = new Promise<void>(resolve => setTimeout(resolve, 0)).then(async () => {
-                if (task.cancelled) return;
-                const manager = await mountWindowManager(displayer, replayCallbackHandler, windowParams, setup, task);
-                task.disposers.push(() => {
-                    try { manager.destroy(); }
-                    finally { if (window.manager === manager) window.manager = undefined; }
-                });
-            });
-            // A mount starts after replayRoom resolves. Closing must also wait for this chain.
-            task.initializations.push(mounting);
-            mounting.catch(() => { lifecycle.leave(task.scope).catch(() => {}); });
-        };
-        replayCallbackHandler = new ReplayerCallbackHandlerImp(step, !!mediaURL, !!setup.enableIFramePlugin, phaseChangeHook, task);
+        const replayCallbackHandler = new ReplayerCallbackHandlerImp(step, !!mediaURL, !!setup.enableIFramePlugin,
+            (_displayer, phase) => lifecycle.phase(task, phase), task);
+        const mountOptions = windowOptions(windowParams, setup, !!cursorAdapter);
+        const enableAppliance = !!setup.enableAppliancePlugin;
+        const appliance: ApplianceAdaptor = {};
         try {
+            task.transportStarted = true;
             const mPlayer = await sdk.replayRoom({
                 ...replayParams, cursorAdapter: useMultiViews ? undefined : cursorAdapter,
                 cameraBound: convertBound(cameraBound),
-                invisiblePlugins: useMultiViews ? [WindowManager as any] : [], useMultiViews,
+                invisiblePlugins: roomPlugins(!!useMultiViews, enableAppliance), useMultiViews,
+                container: divRef() as HTMLDivElement,
+                windowManager: mountOptions,
+                appliance: enableAppliance ? appliance : undefined,
+                integration: {
+                    beforeWindowManager: async displayer => {
+                        task.object = displayer as Player;
+                        if (task.cancelled) throw new Error("Cancelled");
+                        if (useMultiViews) installFullscreen(task, !!mountOptions.fullscreen);
+                        if (enableAppliance) {
+                            const preparation: RoomPreparation | undefined = (sdk as any).__nativePreparation;
+                            appliance.options = await (preparation
+                                ? preparation.resolveForRoom(setup, {}, undefined)
+                                : resolveApplianceOptionsForRoom(setup, {}, undefined)) as ApplianceAdaptor["options"];
+                            if (setup.enableApplianceDiagrams) await prepareDiagramRuntime();
+                        }
+                        if (task.cancelled) throw new Error("Cancelled");
+                    },
+                    afterWindowManager: displayer => {
+                        if (task.cancelled) throw new Error("Cancelled");
+                        const manager = displayer.windowManager as WindowManager | undefined;
+                        if (manager) {
+                            inScope(task.scope, () => addManagerListener(manager, logger, replayCallbackHandler));
+                            task.disposers.push(() => { if (window.manager === manager) window.manager = undefined; });
+                        }
+                    },
+                },
             }, {...replayCallbackHandler, ...new SDKCallbackHandler(true)});
             task.object = mPlayer;
             task.disposers.push(() => {
@@ -937,7 +959,7 @@ class SDKBridge {
             });
             if (task.cancelled) throw new Error("Cancelled");
             player = mPlayer;
-            if (!useMultiViews) { mPlayer.bindHtmlElement(divRef() as HTMLDivElement); cursorAdapter?.setPlayer(mPlayer); }
+            if (!useMultiViews) cursorAdapter?.setPlayer(mPlayer);
             if (enableSyncedStore) {
                 const store = await inScope(task.scope, () => initSyncedStore(mPlayer, () => !task.cancelled));
                 task.disposers.push(() => { if (window.syncedStore === store) destroySyncedStore(); else store.destroy(); });
@@ -956,7 +978,6 @@ class SDKBridge {
             }
             inScope(task.scope, () => registerPlayerBridge(mPlayer, combinePlayer, lastSchedule, replayCallbackHandler));
             replayCallbackHandler.onPhaseChanged(mPlayer.phase);
-            if (mounting) await mounting;
             if (task.cancelled) throw new Error("Cancelled");
             const {progressTime: scheduleTime, timeDuration, framesCount, beginTimestamp} = mPlayer;
             lifecycle.activate(task, JSON.stringify({timeInfo: {scheduleTime, timeDuration, framesCount, beginTimestamp}}));

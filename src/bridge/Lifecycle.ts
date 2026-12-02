@@ -1,7 +1,7 @@
 /** Single document owner. It does not cancel SDK transports or infer socket closure. */
 export type Scope = { documentId: string; generation: number };
 export type State = "idle" | "joining" | "active" | "closing" | "blocked";
-type ObjectHandle = { phase?: string; disconnect?: () => Promise<void>; stop?: () => void; bindHtmlElement?: (element: null) => void; logger?: { error(message: string): void } };
+type ObjectHandle = { phase?: string; leaveRoom?: () => Promise<void>; disconnect?: () => Promise<void>; stop?: () => void; bindHtmlElement?: (element: null) => void; logger?: { error(message: string): void } };
 export type Task = {
     scope: Scope; kind: "room" | "player"; object?: ObjectHandle;
     cancelled: boolean; completed: boolean; settled: Promise<void>; settle: () => void;
@@ -48,7 +48,9 @@ export class Lifecycle {
         if (task.object && !task.transportCleanupStarted) {
             task.transportCleanupStarted = true;
             try {
-                const cleanup = task.kind === "room" ? task.object.disconnect?.() : task.object.stop?.();
+                const cleanup = task.kind === "room"
+                    ? (task.object.leaveRoom ? task.object.leaveRoom() : task.object.disconnect?.())
+                    : task.object.stop?.();
                 Promise.resolve(cleanup).catch(error => this.reportLeaveFailure(task, error));
             } catch (error) { this.reportLeaveFailure(task, error); }
         }
@@ -104,6 +106,14 @@ export class Lifecycle {
     }
     private async disconnectRoom(task: Task): Promise<void> {
         const room = task.object!;
+        if (room.leaveRoom) {
+            if (task.abandoned && task.transportCleanupStarted) return;
+            task.transportCleanupStarted = true;
+            task.disconnecting = true;
+            try { await room.leaveRoom(); }
+            finally { task.disconnecting = false; }
+            return;
+        }
         // Akko's reconnect cancellation can finish before the pending transport
         // closes. Let its normal recovery finish, then use the confirmed normal
         // disconnect path before admitting a replacement Room.

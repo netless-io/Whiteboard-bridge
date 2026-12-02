@@ -13,6 +13,8 @@
 		"moduleResolution": "node",
 		"baseUrl": ".",
 		"paths": {
+			"@netless/appliance-plugin/markmap": ["node_modules/@netless/appliance-plugin/dist/markmap.d.ts"],
+			"@netless/appliance-plugin/markmap-layouts": ["node_modules/@netless/appliance-plugin/dist/markmap-layouts.d.ts"],
 			"@netless/window-manager": ["node_modules/@netless/window-manager"],
 			"@netless/window-manager/*": ["node_modules/@netless/window-manager/*"]
 		},

@@ -112,12 +112,44 @@ async function main() {
                         events.push('room.bind');
                         if (this.useMultiViews) throw Error('you should pass useMultiViews: false');
                     },
-                    async disconnect() { events.push('room.disconnect'); this.phase = 'disconnected'; },
+                    async leaveRoom() {
+                        if (this.phase === 'disconnected') return;
+                        events.push('room.disconnect');
+                        this.phase = 'disconnected';
+                        try { await this.appliance?.destroy(); }
+                        finally { this.windowManager?.destroy(); }
+                    },
                 };
                 rooms.push(result);
-                return result;
+                try {
+                    await joined.integration.beforeWindowManager(result);
+                    if (result.useMultiViews) {
+                        result.windowManager = await WindowManager.mount({ ...joined.windowManager, room: result });
+                    }
+                    await joined.integration.afterWindowManager(result);
+                    if (joined.appliance) {
+                        result.appliance = await appliancePlugin.getInstance(result.windowManager, joined.appliance);
+                    }
+                    if (!result.useMultiViews && joined.container) result.bindHtmlElement();
+                    return result;
+                } catch (error) {
+                    await result.leaveRoom().catch(() => {});
+                    throw error;
+                }
             }
         }
+        const appliancePlugin = { async getInstance(manager, adaptor) {
+            applianceOptions = adaptor.options;
+            events.push('plugin.create');
+            if (options.failPlugin) throw Error('plugin failed');
+            return { async destroy() {
+                events.push('plugin.destroy');
+                options.onPluginDestroy?.();
+                await options.pluginDrain;
+                events.push('plugin.drained');
+                if (options.failPluginCleanup) throw Error('plugin cleanup failed');
+            } };
+        } };
         const scope = {
             ...mod.exports, lifecycle, window, document: {
                 createElement: () => { const style = { remove() { styles.splice(styles.indexOf(style), 1); } }; return style; },
@@ -141,18 +173,7 @@ async function main() {
             },
             getAppliancePreparationGeneration: () => 0,
             postBackgroundImageLoadEvent() {}, postApplianceInitLoadingChange() {},
-            ApplianceMultiPlugin: { async getInstance(manager, adaptor) {
-                applianceOptions = adaptor.options;
-                events.push('plugin.create');
-                if (options.failPlugin) throw Error('plugin failed');
-                return { async destroy() {
-                    events.push('plugin.destroy');
-                    options.onPluginDestroy?.();
-                    await options.pluginDrain;
-                    events.push('plugin.drained');
-                    if (options.failPluginCleanup) throw Error('plugin cleanup failed');
-                } };
-            } },
+            ApplianceMultiPlugin: appliancePlugin, ApplianceSinglePlugin: {},
             SyncedStorePlugin: {}, IframeBridge: {}, IframeWrapper: {},
             async initSyncedStore() {
                 events.push('store.init');
@@ -194,7 +215,8 @@ async function main() {
         await new Promise(resolve => setImmediate(resolve));
         assert.equal(Object.hasOwn(r.config(), 'preloadBuiltinApps'), false, 'Native-only selection must not leak into Web SDK'
         );
-        assert.deepEqual(r.appSelections, selection?.length ? [[...new Set(selection)]] : []);
+        const expected = selection?.map(kind => ({ DocsViewer: "Presentation", MediaPlayer: "Plyr" })[kind] || kind);
+        assert.deepEqual(r.appSelections, expected?.length ? [[...new Set(expected)]] : []);
         assert.equal((await r.join()).__error, undefined);
         assert.equal(r.rooms.length, 1);
     }
@@ -281,14 +303,15 @@ async function main() {
         assert.equal(r.events[0], 'sdk.joinRoom', 'direct SDK call occurs before any optional microtask wait');
         assert.equal((await joining).__error, undefined);
         assert(r.events.indexOf('sdk.joinRoom') < r.events.indexOf('manager.mount'));
-        assert(r.events.indexOf('manager.mount') < r.events.indexOf('worker.full'));
-        assert(r.events.indexOf('worker.full') < r.events.indexOf('plugin.create'));
+        assert(r.events.indexOf('sdk.joinRoom') < r.events.indexOf('worker.full'));
+        assert(r.events.indexOf('worker.full') < r.events.indexOf('manager.mount'));
+        assert(r.events.indexOf('manager.mount') < r.events.indexOf('plugin.create'));
     }
     const flagWithoutPlugin = scenario({setup:{dynamicConfig:undefined, enableAppliancePlugin:false,enablePreLoadAppliancePlugin:true}});
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(flagWithoutPlugin.workerLoads,{full:0,sub:0});
     assert.equal(flagWithoutPlugin.runtime.globals().sdk.__nativePreloadResult,undefined);
-    console.log('PASS ordinary baseline trace: direct SDK join -> WindowManager -> Worker -> plugin; four omitted/false/empty combinations and independent plugin flag');
+    console.log('PASS ordinary trace: SDK join -> required Worker resources -> WindowManager -> Appliance');
 
     // Actual tagged Native payloads: unset BOOL defaults are below OSS, explicit false wins.
     const nativeDefaults = scenario({ setup: {
@@ -421,7 +444,7 @@ async function main() {
     const missingWorker = scenario({ failWorkerLoad: true, setup: { useMultiViews: true, enableAppliancePlugin: true } });
     assert.equal((await missingWorker.join()).__error.message, 'worker chunk missing');
     assert.ok(!missingWorker.events.includes('plugin.create'));
-    assert.ok(missingWorker.events.includes('manager.destroy'));
+    assert.ok(!missingWorker.events.includes('manager.mount'));
     assert.ok(missingWorker.events.includes('room.disconnect'));
     assert.ok(missingWorker.events.includes('sdk.joinRoom'));
     missingWorker.options.failWorkerLoad = false;
@@ -439,7 +462,7 @@ async function main() {
     assert.equal((await cancelledJoin).__error.code, 'Cancelled');
     await cancelledLeave;
     assert.ok(!cancelledWorker.events.includes('plugin.create'));
-    assert.ok(cancelledWorker.events.includes('manager.destroy'));
+    assert.ok(!cancelledWorker.events.includes('manager.mount'));
     assert.ok(cancelledWorker.events.includes('sdk.joinRoom'));
     assert.equal(cancelledWorker.window.appliancePlugin, undefined);
     const disabledPlugin = scenario({ setup: { useMultiViews: true, enableAppliancePlugin: false } });
