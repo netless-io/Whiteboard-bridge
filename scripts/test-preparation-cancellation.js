@@ -25,12 +25,128 @@ function environment(stage) {
         splitNativeConfiguration: input => ({ defaults: {}, explicit: input }), resolveNativeConfiguration: input => input, withDynamicConfigDefaults: (a, b) => ({ ...a, ...b }),
         RoomCallbackHandler: class {}, SDKCallbackHandler: class {}, WindowManager: { supportAppliancePlugin: true },
         ApplianceMultiPlugin: { async getInstance(_manager, { options }) { assert.equal(options.cdn.fullWorkerUrl, 'blob:full'); initialized++; return { async destroy() {} }; } },
-        mountWindowManager: async () => ({ destroy() {} }), createAppState: () => ({}), registerBridgeRoom() {}, convertBound: x => x,
+        mountWindowManager: async () => ({ destroy() {} }), createAppState: () => ({}), registerSlideSyncRecovery() {}, registerBridgeRoom() {}, convertBound: x => x,
         inScope: life.inScope, failure: life.failure });
     const joining = handler.exports({ uuid: 'fixture-room', roomToken: 'fixture-token', uid: 'fixture-user' }, value => replies.push(JSON.parse(value)));
     return { owner, scope, timers, resources, required, events, replies, joining, fakeRoom: room, stats: () => ({ transports, probes, resolves, disconnects, initialized }) };
 }
-(async () => {
+async function slideRecoveryDuringJoin() {
+    function load(text, globals) {
+        const mod = { exports: {} };
+        vm.runInNewContext(compile(text), { ...globals, module: mod, exports: mod.exports });
+        return mod.exports;
+    }
+    const timers = { setTimeout: () => ({}), clearTimeout() {} };
+    const life = load(fs.readFileSync(path.join(root, 'Lifecycle.ts'), 'utf8'), timers);
+    const events = [];
+    const win = { _dsbridge: { call(method, wire) { events.push({ method, data: JSON.parse(wire).data }); } } };
+    const transportSource = fs.readFileSync(path.join(__dirname, '../node_modules/@netless/webview-bridge/src/bridge.ts'), 'utf8');
+    const transport = load(transportSource, { ...timers, window: win, require: () => ({}) });
+    const adapter = load(fs.readFileSync(path.join(root, 'index.ts'), 'utf8'), {
+        window: win, require: name => name === './Lifecycle' ? life : transport,
+    });
+    const roomFile = ts.createSourceFile('Room.ts', fs.readFileSync(path.join(root, 'Room.ts'), 'utf8'), ts.ScriptTarget.Latest, true);
+    const roomNames = ['recoverSlideSync', 'recoverSlideSyncRequest', 'registerSlideSyncRecovery', 'RoomAsyncBridge'];
+    const roomSource = roomFile.statements.filter(node => roomNames.includes(node.name?.text)).map(node => node.getText(roomFile)).join('\n');
+    const requestLogs = [];
+    let logFailures = 0;
+    const roomApi = load(roomSource, {
+        ...adapter, ...life, roomNamespace: 'room', window: win,
+        logger(...args) {
+            if (typeof args[1] !== 'string') {
+                logFailures++;
+                throw new Error('request logging failed');
+            }
+            requestLogs.push(args);
+        },
+    });
+    const setupSource = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'setupScopedSlide').getText(source);
+    let storeReady, restoreCalls = 0;
+    const instance = {
+        kind: 'Slide', isDestroyed: false,
+        appResult: { slide: () => ({ slideId: 'slide' }), async recoverSlideSync() { restoreCalls++; } },
+    };
+    const sdk = load(`${setupSource}\nexports.setup = setupScopedSlide; exports.join = ${joinSource};`, {
+        ...life, room: undefined, window: win, cursorAdapter: undefined, WindowManager: {},
+        nativeConfig: { useMultiViews: true, enableSyncedStore: true },
+        sdk: { async joinRoom() { return { useMultiViews: true, state: {}, phase: 'connected', async disconnect() { this.phase = 'disconnected'; } }; } },
+        splitNativeConfiguration: input => ({ defaults: {}, explicit: input }), resolveNativeConfiguration: input => input,
+        withDynamicConfigDefaults: (defaults, explicit) => ({ ...defaults, ...explicit }), convertBound: x => x,
+        RoomCallbackHandler: class {}, SDKCallbackHandler: class {},
+        sdkCallbackHandler: {
+            onSlideResourceMaxRetries(url, error, info) {
+                adapter.call('sdk.slideResourceMaxRetries', { url, message: error.message, ...info });
+                const scope = life.currentScope();
+                sendRecovery(`first-render-${scope.generation}`, scope, info.appId, info.slideId);
+            },
+        },
+        SlideApp: { setup(context) { context.getAppOptions().onResourceMaxRetries('slide-1.json', Error('503'), { appId: 'app', slideId: 'slide', pageIndex: 1, isPreload: false }); } },
+        async mountWindowManager(room) {
+            const context = { getDisplayer: () => room, getAppProxy: () => instance, getAppOptions: () => ({}) };
+            instance.appContext = context;
+            sdk.setup(context);
+            win.manager = { queryOne: id => id === 'app' ? instance : undefined, destroy() {} };
+            return win.manager;
+        },
+        createAppState: () => ({}), initSyncedStore: () => storeReady.task,
+        registerSlideSyncRecovery: roomApi.registerSlideSyncRecovery,
+        registerBridgeRoom(room) { adapter.registerAsyn('room', new roomApi.RoomAsyncBridge(room)); },
+    });
+    function sendRecovery(callbackId, scope, appId, slideId) {
+        win._handleMessageFromNative({ method: 'room.recoverSlideSync', callbackId, data: JSON.stringify([{ __whiteScope: scope }, appId, slideId]) });
+    }
+    function recoveryReply(callbackId, scope) {
+        const responses = events.filter(event => event.method === '_dsb.returnValue' && event.data.id === callbackId);
+        assert.equal(responses.length, 1, 'Native must receive exactly one recovery reply');
+        const envelope = responses[0].data.data;
+        assert.equal(envelope.scope.documentId, scope.documentId);
+        assert.equal(envelope.scope.generation, scope.generation);
+        return JSON.parse(envelope.value);
+    }
+    async function recover(scope, appId = 'app', slideId = 'slide') {
+        const callbackId = `recover-${events.length}`;
+        sendRecovery(callbackId, scope, appId, slideId);
+        await flush();
+        return recoveryReply(callbackId, scope);
+    }
+    for (const generation of [1, 2]) {
+        const scope = { documentId: life.documentId, generation };
+        const joins = [];
+        storeReady = deferred();
+        const joining = life.inScope(scope, () => sdk.join({ uuid: 'room', uid: 'reader', roomToken: 'fixture' }, value => joins.push(JSON.parse(value))));
+        try {
+            await flush();
+            assert.equal(life.lifecycle.state, 'joining');
+            const notification = events.filter(event => event.method === 'sdk.slideResourceMaxRetries').at(-1);
+            assert.equal(notification.data.scope.generation, generation);
+            assert.equal(recoveryReply(`first-render-${generation}`, scope).__error.code, 'SLIDE_SYNC_RECOVERY_NOT_READY');
+            if (generation === 1) assert.equal(transport.bridge.registerMap.async.room, undefined);
+            assert.equal((await recover(scope)).__error.code, 'SLIDE_SYNC_RECOVERY_NOT_READY');
+            assert.equal((await recover(scope, '', 'slide')).__error.code, 'SLIDE_SYNC_RECOVERY_INVALID_ARGUMENT');
+            if (generation === 2) {
+                assert.equal((await recover({ ...scope, generation: 1 })).__error.code, 'StaleScope');
+            }
+            assert.equal(restoreCalls, generation - 1, 'recovery must wait for the current Room');
+            storeReady.resolve({ destroy() {} });
+            await joining;
+            assert.equal(life.lifecycle.state, 'active');
+            assert.equal(joins.length, 1);
+            assert.equal(joins[0].__error, undefined);
+            assert.deepEqual(await recover(scope), {});
+            assert.equal(restoreCalls, generation);
+            assert.deepEqual(requestLogs.at(-1), ['recoverSlideSync', 'app', 'slide']);
+            assert.equal((await recover(scope, { hasOwnProperty: 0 })).__error.code, 'SLIDE_SYNC_RECOVERY_INVALID_ARGUMENT');
+            assert.equal(logFailures, generation);
+            assert.equal(restoreCalls, generation, 'malformed requests must not reach Slide');
+        } finally {
+            storeReady.resolve({ destroy() {} });
+            await joining;
+            await life.lifecycle.leave(scope);
+        }
+    }
+    console.log('PASS first-render Slide recovery replies during join and rejoin, then recovers on the same scope');
+}
+async function main() {
     {
         const e = environment('resources');
         const closing = e.owner.leave(e.scope(1)); await flush();
@@ -58,4 +174,13 @@ function environment(stage) {
         await e.owner.leave(e.scope(1));
         console.log('PASS optional failed/pending probe cannot block actual connection and normal plugin initialization');
     }
-})().catch(error => { console.error(error); process.exitCode = 1; });
+    await slideRecoveryDuringJoin();
+}
+
+let timeout;
+const watchdog = new Promise((_, reject) => {
+    timeout = setTimeout(() => reject(Error('Room preparation cancellation suite did not finish within 10 seconds')), 10000);
+});
+Promise.race([main(), watchdog])
+    .catch(error => { console.error(error); process.exitCode = 1; })
+    .finally(() => clearTimeout(timeout));

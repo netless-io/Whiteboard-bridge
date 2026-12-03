@@ -54,14 +54,23 @@ export const register = (handlerName: string, handler: any) => {
 	}
 }
 
-export const registerAsyn = (handlerName: string, handler: any) => {
-    handler = scopedHandler(handlerName, handler);
-	if (rnBridge) {
-		rnBridge.registerAsyn(handlerName, handler);
-	} else {
-		bridge.registerAsync(handlerName, handler);
-	}
+function registerAsyncHandler(handlerName: string, handler: any) {
+    if (rnBridge) {
+        rnBridge.registerAsyn(handlerName, handler);
+    } else {
+        bridge.registerAsync(handlerName, handler);
+    }
 }
+
+export const registerAsyn = (handlerName: string, handler: any) => {
+    registerAsyncHandler(handlerName, scopedHandler(handlerName, handler));
+};
+
+export function registerAsyncMethod(namespace: string, method: string, handler: (...args: unknown[]) => unknown) {
+    const scoped = scopedHandler(namespace, { [method]: handler });
+    registerAsyncHandler(`${namespace}.${method}`, scoped[method]);
+}
+
 function eventValue(method: string, value: any): any {
     if (!/^(sdk|room|player|store)\./.test(method)) return value;
     return { scope: currentScope() || { documentId, generation: 0 }, value };

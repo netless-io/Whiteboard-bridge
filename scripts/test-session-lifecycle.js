@@ -284,10 +284,6 @@ test('late retired synced-store initialization cannot overwrite replacement stor
   pending[1](current);await fresh;pending[0]({destroy(){}});await old;
   assert.strictEqual(win.syncedStore,current);assert.equal(installs.length,2);assert.ok(installs.every(h=>h.syncedStore===current));
 });
-let suiteCompleted=false;
-process.on('beforeExit',()=>{if(!suiteCompleted){console.error('Lifecycle suite did not finish');process.exitCode=1;}});
-(async()=>{for(const t of tests){await t.fn();process.stdout.write(`PASS ${t.name}\n`);timers=[];}suiteCompleted=true;process.stdout.write(`${tests.length} lifecycle tests passed\n`);})().catch(e=>{console.error(e);process.exitCode=1;});
-
 // Exercise the actual thin adapter with a native-shaped transport, including sync calls.
 const adapterModule={exports:{}}, wire=[];
 const transport={register(){},registerAsync(){},call(method,data){wire.push({method,data});},syncCall(){throw Error('must preserve synchronous native return');}};
@@ -336,3 +332,110 @@ assert.equal(setupReplies,1);
 assert.throws(()=>setupAdmission({...initialSetup,sequence:[2,1]},{},serializedSetup,{state:'active'},()=>{}),/Busy/);
 assert.throws(()=>setupAdmission({...initialSetup,nested:{a:1,b:'2'}},{},serializedSetup,{state:'active'},()=>{}),/Busy/);
 process.stdout.write('PASS setup reuses equivalent JSON snapshots, preserves array order and scalar types\n');
+
+
+test('Slide retry callbacks retain the originating Room scope from first render through replacement', async () => {
+  const owner = new Lifecycle();
+  const sdkCallbackHandler = new mediaModule.exports.SDKCallbackHandler();
+  const ast = ts.createSourceFile('SDK.ts', sdkSource, ts.ScriptTarget.Latest, true);
+  const scopeSetup = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'setupScopedSlide');
+  let registration;
+  function findSlideRegistration(node) {
+    if (ts.isCallExpression(node) && node.expression.getText(ast) === 'WindowManager.register' &&
+        node.arguments[0]?.getText(ast).includes('kind: slideKind')) registration = node.getText(ast);
+    ts.forEachChild(node, findSlideRegistration);
+  }
+  findSlideRegistration(ast);
+  assert.ok(registration);
+  let registered;
+  const retryError = new Error('resource unavailable');
+  const info = {appId: 'Slide-restored', slideId: 'slide-instance', pageIndex: 1, isPreload: false};
+  const setupResult = Promise.resolve({ready: true});
+  const teardown = () => {};
+  const slideApp = {kind: 'Slide', teardown, setup(context) {
+    const options = context.getAppOptions();
+    assert.equal(options.enableSharedMediaVolume, true);
+    context.retry = options.onResourceMaxRetries;
+    if (context.failFirstRender) context.retry('slide-1.json', retryError, info);
+    return setupResult;
+  }};
+  const code = ts.transpileModule(`${scopeSetup?.getText(ast) || ''}
+${registration}`, {
+    compilerOptions: {target: ts.ScriptTarget.ES2019},
+  }).outputText;
+  vm.runInNewContext(code, {
+    WindowManager: {register(value) { registered = value; }},
+    slideKind: 'Slide', slideAppOptions: {enableSharedMediaVolume: true}, slideUrlInterrupter: undefined,
+    addHooksSlide: undefined, SlideApp: slideApp, sdkCallbackHandler, lifecycle: owner, inScope: moduleObject.exports.inScope,
+  });
+  const app = await registered.src();
+  assert.strictEqual(app.teardown, teardown);
+  assert.equal(app.kind, 'Slide');
+  const notifications = () => wire.filter(item => item.method === 'sdk.slideResourceMaxRetries');
+  const initialCount = notifications().length;
+  function join(uuid, generation) {
+    const task = owner.begin('room', scope(generation), () => {});
+    const room = {uuid, phase: 'connected', async disconnect() { this.phase = 'disconnected'; }};
+    task.object = room;
+    task.settle();
+    return {room, task};
+  }
+  function startSlide(room, failFirstRender = false) {
+    const proxy = {isDestroyed: false};
+    const context = {
+      appId: info.appId,
+      failFirstRender,
+      getDisplayer: () => room,
+      getAppProxy: () => proxy,
+      getAppOptions: () => registered.appOptions,
+    };
+    proxy.appContext = context;
+    assert.strictEqual(app.setup(context), setupResult);
+    return {context, proxy};
+  }
+  const emit = ({context}) => context.retry?.('slide-1.json', retryError, info);
+
+  const a = join('room-a', 51);
+  const old = startSlide(a.room, true);
+  assert.equal(notifications().length, initialCount + 1, 'first-render failure must be delivered during joining');
+  assert.deepStrictEqual(notifications().at(-1).data.scope, scope(51));
+  assert.equal(notifications().at(-1).data.value.appId, info.appId);
+  assert.equal(notifications().at(-1).data.value.isPreload, false);
+  owner.activate(a.task, '{}');
+
+  const closed = startSlide(a.room);
+  closed.proxy.isDestroyed = true;
+  emit(closed);
+  assert.equal(notifications().length, initialCount + 1, 'destroyed window must not emit');
+  const replaced = startSlide(a.room);
+  replaced.proxy.appContext = {};
+  emit(replaced);
+  assert.equal(notifications().length, initialCount + 1, 'replaced AppContext must not emit');
+  const leaving = owner.leave(a.task.scope);
+  emit(old);
+  assert.equal(notifications().length, initialCount + 1, 'closing Room must not emit');
+  await leaving;
+
+  const b = join('room-b', 52);
+  const current = startSlide(b.room, true);
+  emit(old);
+  emit(startSlide(a.room));
+  assert.equal(notifications().length, initialCount + 2, 'old Room must not send or borrow the new Room scope');
+  assert.deepStrictEqual(notifications().at(-1).data.scope, scope(52));
+  owner.activate(b.task, '{}');
+  current.context.retry('slide-1.json', retryError);
+  assert.deepStrictEqual(notifications().at(-1).data.scope, scope(52));
+  assert.equal('appId' in notifications().at(-1).data.value, false, 'legacy two-argument payload stays supported');
+
+  await owner.leave(b.task.scope);
+  const rejoined = join('room-b', 53);
+  startSlide(rejoined.room, true);
+  emit(current);
+  assert.equal(notifications().length, initialCount + 4, 'rejoining with the same UUID and app ID must fence old retries');
+  assert.deepStrictEqual(notifications().at(-1).data.scope, scope(53));
+  await owner.leave(rejoined.task.scope);
+});
+
+let suiteCompleted=false;
+process.on('beforeExit',()=>{if(!suiteCompleted){console.error('Lifecycle suite did not finish');process.exitCode=1;}});
+(async()=>{for(const t of tests){await t.fn();process.stdout.write(`PASS ${t.name}\n`);timers=[];}suiteCompleted=true;process.stdout.write(`${tests.length} lifecycle tests passed\n`);})().catch(e=>{console.error(e);process.exitCode=1;});
