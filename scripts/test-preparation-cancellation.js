@@ -32,7 +32,7 @@ function environment(stage) {
         nativeConfig: { enableAppliancePlugin: true, useMultiViews: true }, cursorAdapter: undefined, room: undefined, window: {},
         splitNativeConfiguration: input => ({ defaults: {}, explicit: input }), withDynamicConfigDefaults: (a, b, prepare) => prepare({ ...a, ...b }),
         RoomCallbackHandler: class {}, SDKCallbackHandler: class {},
-        windowOptions: () => ({}), roomPlugins: () => [], divRef: () => ({}), installFullscreen() {},
+        windowOptions: () => ({}), roomPlugins: () => [], scopedApplianceAdaptor: () => ({}), divRef: () => ({}), installFullscreen() {},
         createPageState: () => ({}), registerBridgeRoom() {}, convertBound: x => x,
         inScope: life.inScope, failure: life.failure });
     const joining = handler.exports({ uuid: 'fixture-room', roomToken: 'fixture-token', uid: 'fixture-user' }, value => replies.push(JSON.parse(value)));

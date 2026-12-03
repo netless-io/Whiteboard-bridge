@@ -196,7 +196,7 @@ export class Lifecycle {
                 if (task.kind === "room") {
                     if (!acquiredRoom) await this.disconnectRoom(task);
                 }
-                else if (!task.abandoned || !task.transportCleanupStarted) { task.transportCleanupStarted = true; task.object.stop!(); }
+                else if (!task.transportCleanupStarted) { task.transportCleanupStarted = true; task.object.stop!(); }
             } catch (error) { firstError = error; }
             while (task.disposers.length) {
                 try { await task.disposers.pop()!(); } catch (error) { firstError = firstError || error; }

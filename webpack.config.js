@@ -35,7 +35,8 @@ config = {
       // which initializes the global JavaScript loader a second time.
       "white-web-sdk$": require.resolve("white-web-sdk"),
       "@netless/window-manager/dist/style.css": require.resolve("@netless/window-manager").replace("index.js", "style.css"),
-      "@netless/window-manager": require.resolve("@netless/window-manager"),
+      // The CJS build turns built-in App imports into synchronous requires.
+      "@netless/window-manager$": require.resolve("@netless/window-manager").replace(/index\.js$/, "index.mjs"),
 
       "@netless/appliance-plugin/dist/style.css": require.resolve("@netless/appliance-plugin").replace("appliance-plugin.js", "style.css"),
       "@netless/appliance-plugin/dist/subWorker.js": require.resolve("@netless/appliance-plugin").replace("appliance-plugin.js", "subWorker.js"),

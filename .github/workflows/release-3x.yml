@@ -1,0 +1,23 @@
+name: Bridge 3.x
+on:
+  pull_request:
+    branches: [release/3.x]
+  push:
+    branches: [release/3.x]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: yarn
+      - run: yarn install --frozen-lockfile --ignore-scripts
+      - run: yarn run check
+      - run: yarn build

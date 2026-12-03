@@ -21,14 +21,14 @@ import {
 } from "./UnifiedPageControl";
 import { pptNamespace, RemovePageParams, roomNamespace, roomStateNamespace, roomSyncNamespace } from "@netless/whiteboard-bridge-types";
 
-export function registerBridgeRoom(aRoom: Room) {
+export function registerBridgeRoom(aRoom: Room, enableApplianceDiagrams: boolean) {
     window.room = aRoom;
     registerDisplayerBridge(aRoom);
 
     // FIXME:同步方法尽量还是放在同步方法里。
     // 由于 Android 不方便改，暂时只把新加的 get 方法放在此处。dsbridge 注册时，同一个注册内容，会被覆盖，而不是合并。
     register(roomNamespace, new RoomBridge());
-    registerAsyn(roomNamespace, new RoomAsyncBridge(aRoom));
+    registerAsyn(roomNamespace, new RoomAsyncBridge(aRoom, enableApplianceDiagrams));
     register(pptNamespace, new RoomPPTBridge(aRoom));
     register(roomSyncNamespace, new RoomSyncBridge(aRoom));
     register(roomStateNamespace, new RoomStateBridge(aRoom));
@@ -264,15 +264,15 @@ export class RoomSyncBridge {
 
 export class RoomAsyncBridge {
     private call = scopedCall();
-    constructor(readonly room: Room) { }
+    constructor(readonly room: Room, private readonly enableApplianceDiagrams = false) { }
     insertDiagram = async (kind: string, source: string, id: string, responseCallback: any) => {
         try {
+            if (!this.enableApplianceDiagrams || !this.room.appliance) throw new Error("ApplianceDiagramsUnavailable");
             if (this.room.phase !== "connected" || !this.room.isWritable) throw new Error("DiagramRequiresWritableRoom");
             if ((kind !== "markmap" && kind !== "mermaid") || typeof source !== "string" || !source.trim() || !id) {
                 throw new Error("InvalidDiagramParameters");
             }
-            const appliance = this.room.appliance as AppliancePluginInstance | undefined;
-            if (!appliance) throw new Error("ApplianceDiagramsUnavailable");
+            const appliance = this.room.appliance as AppliancePluginInstance;
             const manager = this.room.windowManager as WindowManager | undefined;
             const focusedAppId = () => manager?.boxState === "minimized" ? undefined : manager?.focused;
             const appId = focusedAppId();

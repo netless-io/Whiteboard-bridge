@@ -486,6 +486,15 @@ function roomPlugins(multiViews: boolean, appliance: boolean) {
     ];
 }
 
+function scopedApplianceAdaptor(task: Task): ApplianceAdaptor {
+    return {
+        callbacks: {
+            onBackgroundImageLoadEvent: event => inScope(task.scope, () => postBackgroundImageLoadEvent(event)),
+            onInitLoadingChange: info => inScope(task.scope, () => postApplianceInitLoadingChange(info)),
+        },
+    };
+}
+
 function installFullscreen(task: Task, fullscreen: boolean) {
     const previous = window.fullScreen;
     window.fullScreen = fullscreen;
@@ -797,14 +806,7 @@ class SDKBridge {
             const {useMultiViews, enableSyncedStore} = setup;
             const enableAppliance = !!setup.enableAppliancePlugin;
             const mountOptions = windowOptions(windowParams, setup, !!joiningCursor);
-            const appliance: ApplianceAdaptor = {
-                callbacks: {
-                    onBackgroundImageLoadEvent: (event: BackgroundImageLoadEvent) =>
-                        inScope(task.scope, () => postBackgroundImageLoadEvent(event)),
-                    onInitLoadingChange: (event: Parameters<typeof postApplianceInitLoadingChange>[0]) =>
-                        inScope(task.scope, () => postApplianceInitLoadingChange(event)),
-                },
-            };
+            const appliance = scopedApplianceAdaptor(task);
             window.nativeWebSocket = nativeWebSocket;
             const roomCallbackHandler = new RoomCallbackHandler(task);
             task.transportStarted = true;
@@ -892,7 +894,7 @@ class SDKBridge {
                 });
             }
             if (task.cancelled) throw new Error("Cancelled");
-            inScope(task.scope, () => registerBridgeRoom(aRoom));
+            inScope(task.scope, () => registerBridgeRoom(aRoom, setup.enableApplianceDiagrams === true));
             // Preserve the existing explicit Native camera-transform workaround.
             if (disableCameraTransform) aRoom.disableCameraTransform = disableCameraTransform;
             lifecycle.activate(task, JSON.stringify({ state: roomState, observerId: aRoom.observerId, isWritable: aRoom.isWritable }));
@@ -917,7 +919,8 @@ class SDKBridge {
             (_displayer, phase) => lifecycle.phase(task, phase), task);
         const mountOptions = windowOptions(windowParams, setup, !!cursorAdapter);
         const enableAppliance = !!setup.enableAppliancePlugin;
-        const appliance: ApplianceAdaptor = {};
+        const appliance = scopedApplianceAdaptor(task);
+        let replayReady = false;
         try {
             task.transportStarted = true;
             const mPlayer = await sdk.replayRoom({
@@ -951,6 +954,7 @@ class SDKBridge {
                     },
                 },
             }, {...replayCallbackHandler, ...new SDKCallbackHandler(true)});
+            replayReady = true;
             task.object = mPlayer;
             task.disposers.push(() => {
                 if (!useMultiViews) mPlayer.bindHtmlElement(null);
@@ -959,6 +963,11 @@ class SDKBridge {
             });
             if (task.cancelled) throw new Error("Cancelled");
             player = mPlayer;
+            const boundAppliance = mPlayer.appliance as typeof window.appliancePlugin;
+            window.appliancePlugin = boundAppliance;
+            task.disposers.push(() => {
+                if (window.appliancePlugin === boundAppliance) window.appliancePlugin = undefined;
+            });
             if (!useMultiViews) cursorAdapter?.setPlayer(mPlayer);
             if (enableSyncedStore) {
                 const store = await inScope(task.scope, () => initSyncedStore(mPlayer, () => !task.cancelled));
@@ -978,10 +987,19 @@ class SDKBridge {
             }
             inScope(task.scope, () => registerPlayerBridge(mPlayer, combinePlayer, lastSchedule, replayCallbackHandler));
             replayCallbackHandler.onPhaseChanged(mPlayer.phase);
+            replayCallbackHandler.onPlayerBridgeReady();
             if (task.cancelled) throw new Error("Cancelled");
             const {progressTime: scheduleTime, timeDuration, framesCount, beginTimestamp} = mPlayer;
             lifecycle.activate(task, JSON.stringify({timeInfo: {scheduleTime, timeDuration, framesCount, beginTimestamp}}));
-        } catch (error) { await lifecycle.finish(task, error); }
+        } catch (error) {
+            if (!replayReady) {
+                // White SDK 3.x disposes any partially initialized Player before rejecting.
+                task.transportStarted = false;
+                task.transportCleanupStarted = true;
+                task.unstable = false;
+            }
+            await lifecycle.finish(task, error);
+        }
         finally { task.settle(); }
     }
 

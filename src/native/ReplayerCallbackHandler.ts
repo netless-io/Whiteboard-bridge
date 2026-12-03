@@ -40,6 +40,8 @@ export type ReplayerCallbackHandler = {
 
 export class ReplayerCallbackHandlerImp implements ReplayerCallbackHandler {
     private call = scopedCall();
+    private firstFrameLoaded = false;
+    private playerBridgeReady = false;
     constructor(aStep: number, hasMedia: Boolean, isEnableIFramePlugin: boolean, phaseChangeHook: (player: Room, phase: PlayerPhase) => void, private task?: Task) {
         enableIFramePlugin = isEnableIFramePlugin;
         step = aStep; 
@@ -72,16 +74,26 @@ export class ReplayerCallbackHandlerImp implements ReplayerCallbackHandler {
 
     onPhaseChanged = (phase: PlayerPhase) => { }
 
-    onLoadFirstFrame = () =>  {
+    onLoadFirstFrame = () => {
+        if (this.firstFrameLoaded) return;
+        this.firstFrameLoaded = true;
+        if (this.playerBridgeReady) this.forwardFirstFrame();
+    };
+
+    onPlayerBridgeReady(): void {
+        this.playerBridgeReady = true;
+        if (this.firstFrameLoaded) this.forwardFirstFrame();
+    }
+
+    private forwardFirstFrame(): void {
         // playerState 在此时才可读。这个时候需要把完整的 playerState 传递给 native，保证：
         // 1. native 端同步 API 状态的完整性
         // 2. Android 目前 playState diff 的正确性。
-        this.call("player.onPlayerStateChanged", JSON.stringify((this.task?.object as any || window.player!).state));
+        this.call("player.onPlayerStateChanged", JSON.stringify(window.player!.state));
         this.call("player.onLoadFirstFrame");
         if (enableIFramePlugin) {
             postIframeMessage({eventName: "onLoadFirstFrame", params: []}, logger);
         }
-        return;
     }
 
     onPlayerStateChanged = (modifyState: Partial<NativePlayerState>) => {
