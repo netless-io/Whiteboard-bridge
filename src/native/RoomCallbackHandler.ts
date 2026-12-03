@@ -1,7 +1,7 @@
 import {logger} from '../utils/Logger'
 import { scopedCall } from '../bridge';
 import {createPageState} from '../utils/Funs'
-import {RoomPhase, RoomState} from "white-web-sdk";
+import {ActionFrameResult, ActionQueueError, IllusionQueuePressure, RoomState} from "white-web-sdk";
 import {NativeDisplayerState} from '../bridge/Displayer';
 
 import { lifecycle, Task } from "../bridge/Lifecycle";
@@ -9,8 +9,33 @@ import { lifecycle, Task } from "../bridge/Lifecycle";
 type NativeRoomState = RoomState & NativeDisplayerState;
 
 export class RoomCallbackHandler {
-    private call = scopedCall();
-    constructor(private task?: Task) {}
+    private call: ReturnType<typeof scopedCall>;
+    constructor(private task?: Task, enableActionFrameResult = false) {
+        this.call = scopedCall(task?.scope);
+        if (enableActionFrameResult) {
+            this.onActionFrameResult = event => this.emitQueueEvent("room.fireActionFrameResult", event, true);
+        }
+    }
+
+    onIllusionQueuePressure = (event: IllusionQueuePressure) => {
+        this.emitQueueEvent("room.fireIllusionQueuePressure", event, event.status !== "warning");
+    };
+
+    onActionQueueError = (event: ActionQueueError) => {
+        this.emitQueueEvent("room.fireActionQueueError", event, true);
+    };
+
+    onActionFrameResult?: (event: ActionFrameResult) => void;
+
+    private emitQueueEvent(method: string, event: IllusionQueuePressure | ActionQueueError | ActionFrameResult, allowClosing: boolean): void {
+        const task = this.task;
+        if (!task || task.abandoned || lifecycle.task !== task) return;
+        const finalizing = lifecycle.state === "closing" || lifecycle.state === "blocked";
+        // Transport failures and session settlement can arrive after the disconnect callback.
+        if (finalizing ? allowClosing : !task.cancelled && lifecycle.accepts(task.scope)) {
+            this.call(method, JSON.stringify(event));
+        }
+    }
     // RoomCallbacks
     onPhaseChanged = (phase) => {
         if (this.task) lifecycle.phase(this.task, phase);
