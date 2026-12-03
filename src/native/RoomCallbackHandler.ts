@@ -12,23 +12,26 @@ export class RoomCallbackHandler {
     private call = scopedCall();
     constructor(private task?: Task, enableActionFrameResult = false) {
         if (enableActionFrameResult) {
-            this.onActionFrameResult = event => this.emitQueueEvent("room.fireActionFrameResult", event);
+            this.onActionFrameResult = event => this.emitQueueEvent("room.fireActionFrameResult", event, event.reason === "session-ended");
         }
     }
 
     onIllusionQueuePressure = (event: IllusionQueuePressure) => {
-        this.emitQueueEvent("room.fireIllusionQueuePressure", event);
+        this.emitQueueEvent("room.fireIllusionQueuePressure", event, event.status === "session-reset");
     };
 
     onActionQueueError = (event: ActionQueueError) => {
-        this.emitQueueEvent("room.fireActionQueueError", event);
+        this.emitQueueEvent("room.fireActionQueueError", event, true);
     };
 
     onActionFrameResult?: (event: ActionFrameResult) => void;
 
-    private emitQueueEvent(method: string, event: IllusionQueuePressure | ActionQueueError | ActionFrameResult): void {
+    private emitQueueEvent(method: string, event: IllusionQueuePressure | ActionQueueError | ActionFrameResult, allowClosing: boolean): void {
         const task = this.task;
-        if (task && !task.cancelled && lifecycle.accepts(task.scope)) {
+        if (!task || task.abandoned || lifecycle.task !== task) return;
+        const finalizing = lifecycle.state === "closing" || lifecycle.state === "blocked";
+        // Transport failures and session settlement can arrive after the disconnect callback.
+        if (finalizing ? allowClosing : !task.cancelled && lifecycle.accepts(task.scope)) {
             this.call(method, JSON.stringify(event));
         }
     }

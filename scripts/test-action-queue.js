@@ -46,6 +46,14 @@ assert.equal(new CallbackHandler(lifecycle.task).onActionFrameResult, undefined)
 calls = [];
 lifecycle.state = "closing";
 handler.onIllusionQueuePressure(pressure);
+handler.onIllusionQueuePressure({ ...pressure, status: "session-reset", length: 0 });
+lifecycle.state = "blocked";
+handler.onActionQueueError({ ...queueError, networkState: "disconnected", reason: "ack-order-invalid" });
+handler.onActionFrameResult({ ...result, reason: "session-ended" });
+assert.deepEqual(calls.map(([method]) => method), [
+    "room.fireIllusionQueuePressure", "room.fireActionQueueError", "room.fireActionFrameResult"
+]);
+calls = [];
 lifecycle.task = { scope: { ...scope, generation: 2 } };
 lifecycle.state = "active";
 handler.onActionQueueError(queueError);
