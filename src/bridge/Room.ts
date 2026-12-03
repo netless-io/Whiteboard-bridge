@@ -7,7 +7,7 @@ import { GlobalState, ImageInformation, MemberState, Room, SceneDefinition, View
 import { addBridgeLogHook, createPageState } from "../utils/Funs";
 import { logger } from "../utils/Logger";
 import { registerDisplayerBridge } from "./Displayer";
-import { call, register, registerAsyn } from ".";
+import { call, register, registerAsyn, registerAsyncMethod } from ".";
 import {
     dispatchDocsEventOuter,
     fitOriginSizeAndCameraOuter,
@@ -226,6 +226,30 @@ async function recoverSlideSync(manager: WindowManager | undefined, appId: unkno
     }
     await result.recoverSlideSync();
     return JSON.stringify({});
+}
+
+export function registerSlideSyncRecovery() {
+    registerAsyncMethod(roomNamespace, "recoverSlideSync", recoverSlideSyncRequest);
+}
+
+function recoverSlideSyncRequest(...args: unknown[]) {
+    const responseCallback = args.pop();
+    if (typeof responseCallback !== "function") return;
+    const [appId, slideId] = args;
+    const roomReady = lifecycle.state === "active";
+    const result = recoverSlideSync(roomReady ? window.manager : undefined, appId, slideId).then(value => responseCallback(value), (error: unknown) => {
+        const details = error as { code?: unknown; errorType?: unknown; message?: unknown; stack?: unknown } | null | undefined;
+        // Slide's errors may cross an ES5 or WebView boundary.
+        const code = [details?.code, details?.errorType].find(value => typeof value === "string" && value);
+        responseCallback(JSON.stringify({ __error: {
+            code: code || "SLIDE_SYNC_RECOVERY_FAILED",
+            message: typeof details?.message === "string" ? details.message : String(error),
+            jsStack: typeof details?.stack === "string" ? details.stack : undefined,
+        } }));
+    });
+    // Once ready, retain the request log previously supplied by the Room namespace hook.
+    if (roomReady) logger("recoverSlideSync", ...args);
+    return result;
 }
 
 export class RoomBridge {
@@ -720,22 +744,6 @@ export class RoomAsyncBridge {
         getPageStateOuter(window.manager, options || {})
             .then(value => responseCallback(JSON.stringify(value)))
             .catch(error => responseCallback(JSON.stringify({ __error: { message: error.message, jsStack: error.stack } })));
-    }
-
-    recoverSlideSync = (...args: unknown[]) => {
-        const responseCallback = args.pop();
-        if (typeof responseCallback !== "function") return;
-        const [appId, slideId] = args;
-        return recoverSlideSync(window.manager, appId, slideId).then(value => responseCallback(value), (error: unknown) => {
-            const details = error as { code?: unknown; errorType?: unknown; message?: unknown; stack?: unknown } | null | undefined;
-            // Slide's errors may cross an ES5 or WebView boundary.
-            const code = [details?.code, details?.errorType].find(value => typeof value === "string" && value);
-            responseCallback(JSON.stringify({ __error: {
-                code: code || "SLIDE_SYNC_RECOVERY_FAILED",
-                message: typeof details?.message === "string" ? details.message : String(error),
-                jsStack: typeof details?.stack === "string" ? details.stack : undefined,
-            } }));
-        });
     }
 
     querySlidePageState = (appId: string | undefined, responseCallback: any) => {

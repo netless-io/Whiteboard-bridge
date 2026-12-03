@@ -1,4 +1,4 @@
-// Execute the actual RoomAsyncBridge class; the WindowManager is controlled.
+// Execute the actual RoomAsyncBridge and Slide recovery handler with a controlled WindowManager.
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -6,16 +6,16 @@ const assert = require('assert').strict;
 const ts = require('typescript');
 const source = fs.readFileSync(path.join(__dirname, '../src/bridge/Room.ts'), 'utf8');
 const ast = ts.createSourceFile('Room.ts', source, ts.ScriptTarget.Latest, true);
-const declarations = ast.statements.filter(n => n.name && ['recoverSlideSync', 'RoomAsyncBridge'].includes(n.name.text));
-assert.equal(declarations.length, 2);
-const code = ts.transpileModule(declarations.map(n => n.getText(ast)).join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS } }).outputText;
+const declarations = ast.statements.filter(n => n.name && ['recoverSlideSync', 'recoverSlideSyncRequest', 'RoomAsyncBridge'].includes(n.name.text));
+assert.equal(declarations.length, 3);
+const code = ts.transpileModule(declarations.map(n => n.getText(ast)).join('\n') + '\nexports.recoverSlideSync = recoverSlideSyncRequest;', { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS } }).outputText;
 function environment(manager) {
   const context = {
-    exports: {}, window: { manager }, scopedCall: () => () => {},
+    exports: {}, window: { manager }, lifecycle: { state: 'active' }, scopedCall: () => () => {}, logger() {},
     failure: (code, message) => JSON.stringify({ __error: { code, message } }),
   };
   vm.runInNewContext(code, context);
-  return new context.exports.RoomAsyncBridge({});
+  return Object.assign(new context.exports.RoomAsyncBridge({}), { recoverSlideSync: context.exports.recoverSlideSync });
 }
 async function response(bridge, api, args = []) {
   let count = 0, value;

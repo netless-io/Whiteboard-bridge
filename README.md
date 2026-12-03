@@ -48,7 +48,7 @@ Call `room.recoverSlideSync` asynchronously with `[appId, slideId]`. Bridge look
 | Code | Meaning |
 | --- | --- |
 | `SLIDE_SYNC_RECOVERY_INVALID_ARGUMENT` | Both IDs are required. |
-| `SLIDE_SYNC_RECOVERY_NOT_READY` | The manager, window or Slide instance is initializing. |
+| `SLIDE_SYNC_RECOVERY_NOT_READY` | The Room, manager, window or Slide instance is initializing. A first-render resource failure can arrive while the Room is still joining. |
 | `SLIDE_SYNC_RECOVERY_INSTANCE_INVALIDATED` | The window closed or its Slide instance changed. |
 | `SLIDE_SYNC_RECOVERY_UNSUPPORTED` | The active app-slide build lacks the recovery method. |
 | `SLIDE_SYNC_RECOVERY_UNAVAILABLE` | Slide has no usable synchronization state. |

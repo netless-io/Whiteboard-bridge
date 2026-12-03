@@ -36,7 +36,7 @@ import { RoomCallbackHandler } from "../native/RoomCallbackHandler";
 import { addBridgeLogHook, createPageState } from "../utils/Funs";
 import { lastSchedule, ReplayerCallbackHandler, ReplayerCallbackHandlerImp } from "../native/ReplayerCallbackHandler";
 import CombinePlayerFactory from "@netless/combine-player";
-import { registerBridgeRoom } from "./Room";
+import { registerBridgeRoom, registerSlideSyncRecovery } from "./Room";
 import { registerPlayerBridge } from "./Player";
 import { RtcAudioMixingClient } from '../RtcAudioMixingClient';
 import { SDKCallbackHandler } from '../native/SDKCallbackHandler';
@@ -833,6 +833,8 @@ class SDKBridge {
                 if (room === aRoom) room = undefined;
             });
             if (task.cancelled) throw new Error("Cancelled");
+            // Slide setup can notify Native before the rest of the Room APIs are ready.
+            inScope(task.scope, registerSlideSyncRecovery);
             room = aRoom;
             let roomState = aRoom.state;
             if (aRoom.useMultiViews) {
