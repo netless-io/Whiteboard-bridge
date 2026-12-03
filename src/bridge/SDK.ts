@@ -241,6 +241,22 @@ function resolveBackgroundImageViewId(event: BackgroundImageLoadEvent): string {
 
 export const sdkCallbackHandler = new SDKCallbackHandler();
 
+function setupScopedSlide(context: Parameters<typeof SlideApp.setup>[0]) {
+    const task = lifecycle.task;
+    if (task && task.object === context.getDisplayer()) {
+        // Bind before Slide starts loading resources during setup.
+        const { scope } = task;
+        const app = context.getAppProxy();
+        const getAppOptions = context.getAppOptions.bind(context);
+        const onResourceMaxRetries = (url: string, error: Error, info?: SlideResourceRetryInfo) => {
+            if (task.cancelled || !lifecycle.accepts(scope) || app.isDestroyed || app.appContext !== context) return;
+            inScope(scope, () => sdkCallbackHandler.onSlideResourceMaxRetries(url, error, info));
+        };
+        context.getAppOptions = () => ({ ...getAppOptions(), onResourceMaxRetries });
+    }
+    return SlideApp.setup(context);
+}
+
 let divRef: ()=>(HTMLElement | undefined);
 
 const textareaCSSId = "whiteboard-native-css"
@@ -689,14 +705,9 @@ class SDKBridge {
                 },
                 urlInterrupter: slideUrlInterrupter,
                 ...slideAppOptions,
-                onResourceMaxRetries: (url: string, error: Error, info?: SlideResourceRetryInfo) => {
-                    sdkCallbackHandler.onSlideResourceMaxRetries(url, error, info);
-                },
             },
             addHooks: addHooksSlide,
-            src: async () => {
-                return SlideApp;
-            },
+            src: async () => ({ ...SlideApp, setup: setupScopedSlide }),
         });
         for (const v of window.appRegisterParams || []) {
             WindowManager.register({

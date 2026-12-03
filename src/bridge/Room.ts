@@ -207,7 +207,7 @@ async function recoverSlideSync(manager: WindowManager | undefined, appId: unkno
     if (!app && manager.apps?.[appId]?.kind === "Slide") {
         return failure("SLIDE_SYNC_RECOVERY_NOT_READY", "Slide window is still initializing");
     }
-    if (app?.kind !== "Slide") {
+    if (app?.kind !== "Slide" || app.isDestroyed) {
         return failure("SLIDE_SYNC_RECOVERY_INSTANCE_INVALIDATED", "The original Slide window is unavailable");
     }
     const result = app.appResult as unknown as SlideRecoveryAppResult | undefined;

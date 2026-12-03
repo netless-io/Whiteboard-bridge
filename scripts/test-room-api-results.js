@@ -73,6 +73,8 @@ async function main() {
   for (const manager of [
     { queryOne: () => undefined, focused: 'Slide-other' },
     { queryOne: () => ({ kind: 'DocsViewer', appResult: recoverable() }) },
+    { queryOne: () => ({ kind: 'Slide', isDestroyed: true }) },
+    { queryOne: () => ({ kind: 'Slide', isDestroyed: true, appResult: recoverable() }) },
     initialized(recoverable({ slide: () => ({ slideId: 'replaced' }) })),
   ]) {
     assert.equal(await recoveryCode(manager), 'SLIDE_SYNC_RECOVERY_INSTANCE_INVALIDATED'); checks++;
