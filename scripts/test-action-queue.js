@@ -21,7 +21,7 @@ const lifecycle = new Lifecycle();
 const scope = { documentId: "document", generation: 1 };
 let calls = [];
 const CallbackHandler = load("src/native/RoomCallbackHandler.ts", "RoomCallbackHandler", {
-    scopedCall: () => (method, payload) => calls.push([method, JSON.parse(payload)]),
+    scopedCall: owner => (method, payload) => { assert.equal(owner, scope); calls.push([method, JSON.parse(payload)]); },
     lifecycle,
 });
 lifecycle.task = { scope };
@@ -46,12 +46,16 @@ assert.equal(new CallbackHandler(lifecycle.task).onActionFrameResult, undefined)
 calls = [];
 lifecycle.state = "closing";
 handler.onIllusionQueuePressure(pressure);
+handler.onIllusionQueuePressure({ ...pressure, status: "recovered", length: 100 });
+handler.onActionFrameResult({ ...result, status: "acked", delivery: "acked" });
 handler.onIllusionQueuePressure({ ...pressure, status: "session-reset", length: 0 });
 lifecycle.state = "blocked";
+handler.onActionFrameResult({ ...result, status: "failed", reason: "send-failed" });
 handler.onActionQueueError({ ...queueError, networkState: "disconnected", reason: "ack-order-invalid" });
 handler.onActionFrameResult({ ...result, reason: "session-ended" });
 assert.deepEqual(calls.map(([method]) => method), [
-    "room.fireIllusionQueuePressure", "room.fireActionQueueError", "room.fireActionFrameResult"
+    "room.fireIllusionQueuePressure", "room.fireActionFrameResult", "room.fireIllusionQueuePressure",
+    "room.fireActionFrameResult", "room.fireActionQueueError", "room.fireActionFrameResult"
 ]);
 calls = [];
 lifecycle.task = { scope: { ...scope, generation: 2 } };

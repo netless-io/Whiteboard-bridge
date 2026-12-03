@@ -118,13 +118,14 @@ async function main() {
                 return result;
             }
         }
+        let frameResults;
         const scope = {
             ...mod.exports, lifecycle, window, document: {
                 createElement: () => { const style = { remove() { styles.splice(styles.indexOf(style), 1); } }; return style; },
                 body: { appendChild(style) { styles.push(style); return style; } },
             },
             console: { warn() {}, log() {}, info() {} }, navigator: { userAgent: '' },
-            WhiteWebSdk, WindowManager, CursorTool, RoomCallbackHandler: class {}, SDKCallbackHandler: class {},
+            WhiteWebSdk, WindowManager, CursorTool, RoomCallbackHandler: class { constructor(task, value) { frameResults = value; } }, SDKCallbackHandler: class {},
             sdkCallbackHandler: { onSetupFail(error) { throw error; } },
             mergeLocalLogOptions: value => value, enableReport() {}, hookCreateElement() {},
             createPlugins: () => ({ setPluginContext() {} }),
@@ -168,7 +169,7 @@ async function main() {
         return {
             options, events, rooms, window, styles, runtime, lifecycle, workerLoads, workerBlobs, appliancePreparations, appSelections,
             applianceOptions: () => applianceOptions,
-            joined: () => joined, mounted: () => mounted, config: () => sdkConfiguration,
+            joined: () => joined, frameResults: () => frameResults, mounted: () => mounted, config: () => sdkConfiguration,
             async join(params = {}) {
                 let responses = 0, result;
                 await mod.exports.inScope({ documentId: mod.exports.documentId, generation: ++generation }, () =>
@@ -179,6 +180,20 @@ async function main() {
             },
         };
     }
+
+    for (const [payload, enabled] of [
+        [{}, false],
+        [{ enableActionFrameResult: true }, true],
+        [{ enableActionFrameResult: false }, false],
+        [{ enableActionFrameResult: true, __nativeConfigDefaults: ['enableActionFrameResult'] }, true],
+        [{ enableActionFrameResult: false, __nativeConfigDefaults: ['enableActionFrameResult'] }, false],
+    ]) {
+        const r = scenario({});
+        assert.equal((await r.join(payload)).__error, undefined);
+        assert.equal(r.frameResults(), enabled);
+        assert.equal(Object.hasOwn(r.joined(), 'enableActionFrameResult'), false);
+    }
+    console.log('PASS native frame-result opt-in and join parameter stripping');
 
     // The constructor opt-in survives Native JSON and the production setup
     // handler, independently from multi-view and remote Room defaults.

@@ -562,7 +562,7 @@ class SDKBridge {
         }
     };
 
-    getLifecycle = (callback: any) => callback(JSON.stringify({documentId}));
+    getLifecycle = (callback: any) => callback(JSON.stringify({documentId, supportsIllusionQueueLength: true}));
 
     getSlideVolume = (callback: (value: string) => void) => {
         callback(JSON.stringify({ volume: Slide.volumeAdjuster.volume }));

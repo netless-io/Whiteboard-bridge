@@ -9,15 +9,16 @@ import { lifecycle, Task } from "../bridge/Lifecycle";
 type NativeRoomState = RoomState & NativeDisplayerState;
 
 export class RoomCallbackHandler {
-    private call = scopedCall();
+    private call: ReturnType<typeof scopedCall>;
     constructor(private task?: Task, enableActionFrameResult = false) {
+        this.call = scopedCall(task?.scope);
         if (enableActionFrameResult) {
-            this.onActionFrameResult = event => this.emitQueueEvent("room.fireActionFrameResult", event, event.reason === "session-ended");
+            this.onActionFrameResult = event => this.emitQueueEvent("room.fireActionFrameResult", event, true);
         }
     }
 
     onIllusionQueuePressure = (event: IllusionQueuePressure) => {
-        this.emitQueueEvent("room.fireIllusionQueuePressure", event, event.status === "session-reset");
+        this.emitQueueEvent("room.fireIllusionQueuePressure", event, event.status !== "warning");
     };
 
     onActionQueueError = (event: ActionQueueError) => {
