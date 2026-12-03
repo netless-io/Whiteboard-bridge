@@ -4,14 +4,22 @@ import { PreloadResult, preloadSuccess } from "./PreloadCompletion";
 
 type Options = Record<string, any>;
 
+export function resolveBuiltinAppKind(kind: string): string {
+    switch (kind) {
+        case "DocsViewer": return "Presentation";
+        case "MediaPlayer": return "Plyr";
+        default: return kind;
+    }
+}
+
 /** Native-only class warmup selection. Empty arrays explicitly disable it. */
 export function resolveBuiltinAppPreloadKinds(value: unknown): string[] {
     if (value === undefined || value === null) return [];
-    const allowed = ["Slide", "Presentation", "MediaPlayer", "DocsViewer"];
-    if (!Array.isArray(value) || value.some(kind => typeof kind !== "string" || !allowed.includes(kind))) {
-        throw new TypeError("preloadBuiltinApps must be an array of Slide, Presentation, MediaPlayer or DocsViewer");
+    const allowed = ["Slide", "Presentation", "Plyr", "Quill", "LittleBoard"];
+    if (!Array.isArray(value) || value.some(kind => typeof kind !== "string" || !allowed.includes(resolveBuiltinAppKind(kind)))) {
+        throw new TypeError("preloadBuiltinApps must be an array of supported built-in App kinds");
     }
-    return Array.from(new Set(value));
+    return Array.from(new Set(value.map(resolveBuiltinAppKind)));
 }
 const plain = (item: any) => item && Object.getPrototypeOf(item) === Object.prototype;
 function copy(value: any): any {
@@ -41,7 +49,9 @@ export function resolveAppliancePreparationOptions(setup: Options, room: Options
     const join = splitNativeConfiguration(room);
     const defaults = merge({ extras: { allowImageBitmapFallback: false, backgroundImageLoadOptions: setup.backgroundImageLoadOptions } },
         merge(sdk.defaults.appliancePluginOptions || {}, join.defaults.appliancePluginOptions || {}));
-    return merge(merge(merge(defaults, { extras: remoteExtras || {} }), sdk.explicit.appliancePluginOptions), join.explicit.appliancePluginOptions);
+    const options = merge(merge(merge(defaults, { extras: remoteExtras || {} }), sdk.explicit.appliancePluginOptions), join.explicit.appliancePluginOptions);
+    if (setup.enableApplianceDiagrams === true) options.extras.useBackgroundThread = true;
+    return options;
 }
 
 /** Required work stays at the original post-Room/WindowManager point when preload is off. */

@@ -22,6 +22,8 @@ config = {
     filename: `[name].[contenthash:8].js`,
     // Resolve lazy chunks beside index.html for file: and rawfile pages too.
     publicPath: "",
+    // A failed optional preload must let the next import retry module execution.
+    strictModuleExceptionHandling: true,
   },
   target: ["web", "es5"],
   resolve: {
@@ -35,12 +37,13 @@ config = {
       // which initializes the global JavaScript loader a second time.
       "white-web-sdk$": require.resolve("white-web-sdk"),
       "@netless/window-manager/dist/style.css": require.resolve("@netless/window-manager").replace("index.js", "style.css"),
-      "@netless/window-manager": require.resolve("@netless/window-manager"),
+      // The CJS build turns built-in App imports into synchronous requires.
+      "@netless/window-manager$": require.resolve("@netless/window-manager").replace(/index\.js$/, "index.mjs"),
 
       "@netless/appliance-plugin/dist/style.css": require.resolve("@netless/appliance-plugin").replace("appliance-plugin.js", "style.css"),
       "@netless/appliance-plugin/dist/subWorker.js": require.resolve("@netless/appliance-plugin").replace("appliance-plugin.js", "subWorker.js"),
       "@netless/appliance-plugin/dist/fullWorker.js": require.resolve("@netless/appliance-plugin").replace("appliance-plugin.js", "fullWorker.js"),
-      "@netless/appliance-plugin": require.resolve("@netless/appliance-plugin"),
+      "@netless/appliance-plugin$": require.resolve("@netless/appliance-plugin"),
       // white-web-sdk resolves these optional modules dynamically. The local
       // pnpm dependency tree used by window-manager does not expose the peer
       // package from the SDK's nested issuer, so resolve them from Bridge.
@@ -48,7 +51,7 @@ config = {
       "agora-foundation/lib/logger/common$": require.resolve("agora-foundation/lib/logger/common"),
       "agora-foundation/package.json$": require.resolve("agora-foundation/package.json"),
     },
-    extensions: ['.ts', '.tsx', '.js', "cjs"],
+    extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
     fallback: {
       buffer: require.resolve("buffer/"),
     }
@@ -73,14 +76,14 @@ config = {
         white: {
           test: module => module.resource === require.resolve('white-web-sdk') || /[\\/]node_modules[\\/]white-web-sdk[\\/]/.test(module.resource || ''),
           name: 'web-sdk',
-          chunks: 'all',
+          chunks: 'initial',
           priority: 10,
           reuseExistingChunk: true
         },
         video: {
           test: /video/,
           name: 'video',
-          chunks: 'all',
+          chunks: 'initial',
           priority: 7,
           reuseExistingChunk: true
         },
@@ -88,14 +91,14 @@ config = {
           // Named async source chunks must never join this initial shared chunk.
           test: module => !isApplianceWorkerSource(module) && /@netless/.test(module.nameForCondition() || ""),
           name: 'netless',
-          chunks: 'all',
+          chunks: 'initial',
           priority: 7,
           reuseExistingChunk: true
         },
         vendors: {
           test: module => !isApplianceWorkerSource(module) && /[\\/]node_modules[\\/]/.test(module.nameForCondition() || ""),
           name: 'vendor',
-          chunks: 'all',
+          chunks: 'initial',
           priority: 1,
           reuseExistingChunk: true
         }
@@ -111,6 +114,11 @@ config = {
         resource.request = path.resolve(__dirname, 'src/FoundationWorkerFactory.ts');
       }
     }),
+    new webpack.NormalModuleReplacementPlugin(/^markmap-lib$/, resource => {
+      if (/[\\/]appliance-plugin[\\/]dist$/.test(resource.context)) {
+        resource.request = path.resolve(__dirname, 'src/bridge/NativeMarkmapTransformer.ts');
+      }
+    }),
     new CleanWebpackPlugin(),
     new HtmlWebpackPlugin({
       template: './src/index.html'
@@ -124,7 +132,8 @@ config = {
         type: "javascript/auto",
       },
       {
-        test: /\.(ts|js|cjs)x?$/,
+        test: /\.(ts|js|cjs|mjs)x?$/,
+        type: "javascript/auto",
         resourceQuery: { not: [/raw/] },
         use: [
           "thread-loader",
@@ -133,6 +142,7 @@ config = {
       },
       {
         test: /\.css$/,
+        resourceQuery: { not: [/raw/] },
         use: [{loader: MiniCssExtractPlugin.loader}, 'css-loader']
       },
       {

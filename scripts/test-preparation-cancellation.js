@@ -14,18 +14,26 @@ function environment(stage) {
     const life = mod.exports, owner = new life.Lifecycle(), resources = deferred(), required = deferred();
     const events = [], replies = []; let transports = 0, probes = 0, resolves = 0, disconnects = 0, initialized = 0;
     const scope = generation => ({ documentId: life.documentId, generation });
-    const room = { useMultiViews: true, state: {}, phase: 'connected', async disconnect() { disconnects++; this.phase = 'disconnected'; } };
+    const room = { useMultiViews: true, state: {}, phase: 'connected', async leaveRoom() { disconnects++; this.phase = 'disconnected'; } };
     const preparation = { mark: e => events.push(e), prepare() { probes++; throw Error('optional preparation must never gate join'); },
         resolveForRoom() { resolves++; return stage === 'required' ? required.task : Promise.resolve({ cdn: { fullWorkerUrl: 'blob:full' } }); } };
-    const sdk = { prepareRoomResources: () => resources.task, __nativePreparation: preparation, async joinRoom() { transports++; return stage === 'resources' ? resources.task : room; } };
+    const sdk = { prepareRoomResources: () => resources.task, __nativePreparation: preparation, async joinRoom(params) {
+        transports++;
+        if (stage === 'resources') await resources.task;
+        await params.integration.beforeWindowManager(room);
+        await params.integration.afterWindowManager(room);
+        assert.equal(params.appliance.options.cdn.fullWorkerUrl, 'blob:full');
+        initialized++;
+        return room;
+    } };
     const handler = { exports: {} };
     vm.runInNewContext(compile('module.exports = ' + joinSource), { module: handler, sdk, lifecycle: owner, currentScope: () => scope(1),
         InitializationSdk: {},
         nativeConfig: { enableAppliancePlugin: true, useMultiViews: true }, cursorAdapter: undefined, room: undefined, window: {},
-        splitNativeConfiguration: input => ({ defaults: {}, explicit: input }), resolveNativeConfiguration: input => input, withDynamicConfigDefaults: (a, b) => ({ ...a, ...b }),
-        RoomCallbackHandler: class {}, SDKCallbackHandler: class {}, WindowManager: { supportAppliancePlugin: true },
-        ApplianceMultiPlugin: { async getInstance(_manager, { options }) { assert.equal(options.cdn.fullWorkerUrl, 'blob:full'); initialized++; return { async destroy() {} }; } },
-        mountWindowManager: async () => ({ destroy() {} }), createAppState: () => ({}), registerBridgeRoom() {}, convertBound: x => x,
+        splitNativeConfiguration: input => ({ defaults: {}, explicit: input }), withDynamicConfigDefaults: (a, b, prepare) => prepare({ ...a, ...b }),
+        RoomCallbackHandler: class {}, SDKCallbackHandler: class {},
+        windowOptions: () => ({}), roomPlugins: () => [], scopedApplianceAdaptor: () => ({}), divRef: () => ({}), installFullscreen() {},
+        createPageState: () => ({}), registerBridgeRoom() {}, convertBound: x => x,
         inScope: life.inScope, failure: life.failure });
     const joining = handler.exports({ uuid: 'fixture-room', roomToken: 'fixture-token', uid: 'fixture-user' }, value => replies.push(JSON.parse(value)));
     return { owner, scope, timers, resources, required, events, replies, joining, fakeRoom: room, stats: () => ({ transports, probes, resolves, disconnects, initialized }) };

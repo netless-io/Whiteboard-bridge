@@ -8,10 +8,13 @@ const source = fs.readFileSync(path.join(__dirname, '../src/bridge/Room.ts'), 'u
 const ast = ts.createSourceFile('Room.ts', source, ts.ScriptTarget.Latest, true);
 const declaration = ast.statements.find(n => n.name && n.name.text === 'RoomAsyncBridge').getText(ast);
 const code = ts.transpileModule(declaration, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS } }).outputText;
-function environment(manager) {
-  const context = { exports: {}, window: { manager }, scopedCall: () => () => {} };
+function environment(manager, room = {}, diagrams = false) {
+  const context = {
+    exports: {}, window: { manager, room }, scopedCall: () => () => {},
+    failure: message => JSON.stringify({ __error: { message } }),
+  };
   vm.runInNewContext(code, context);
-  return new context.exports.RoomAsyncBridge({});
+  return new context.exports.RoomAsyncBridge(room, diagrams);
 }
 async function response(bridge, api, args = []) {
   let count = 0, value;
@@ -28,6 +31,19 @@ async function response(bridge, api, args = []) {
 }
 let checks = 0;
 async function main() {
+  let insertions = 0;
+  const diagramRoom = {
+    phase: "connected", isWritable: true,
+    state: { sceneState: { scenePath: "/init" }, cameraState: { centerX: 0, centerY: 0 } },
+    appliance: { insertMarkmap: async () => { insertions++; return "diagram-id"; } },
+  };
+  const diagramArgs = ["markmap", "# Diagram", "test-id"];
+  const disabled = await response(environment(undefined, diagramRoom), "insertDiagram", diagramArgs);
+  assert.equal(JSON.parse(disabled).__error.message, "ApplianceDiagramsUnavailable");
+  assert.equal(insertions, 0);
+  assert.equal(await response(environment(undefined, diagramRoom, true), "insertDiagram", diagramArgs), "diagram-id");
+  assert.equal(insertions, 1);
+  checks += 2;
   const absent = environment(undefined);
   for (const api of ['queryApp', 'queryAllApps', 'closeApp']) {
     const value = await response(absent, api, api === 'queryAllApps' ? [] : ['id']);

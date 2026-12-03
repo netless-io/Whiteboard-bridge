@@ -19,7 +19,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
     assert.deepEqual(resolveBuiltinAppPreloadKinds(undefined), []);
     assert.deepEqual(resolveBuiltinAppPreloadKinds([]), []);
     const selected = ["DocsViewer", "Slide", "DocsViewer"];
-    assert.deepEqual(resolveBuiltinAppPreloadKinds(selected), ["DocsViewer", "Slide"]);
+    assert.deepEqual(resolveBuiltinAppPreloadKinds(selected), ["Presentation", "Slide"]);
     assert.deepEqual(selected, ["DocsViewer", "Slide", "DocsViewer"]);
     assert.deepEqual(resolveBuiltinAppPreloadKinds(null), []);
     for (const value of [true, "Slide", {}, ["slide"], [1], ["custom"]]) {

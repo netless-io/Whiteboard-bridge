@@ -1,8 +1,10 @@
 import { lifecycle, currentScope, failure } from "./Lifecycle";
+import { resolveBuiltinAppKind } from "./RoomPreparation";
 import { scopedCall } from ".";
+import type { AppliancePluginInstance } from "@netless/appliance-plugin";
 import { AppResult, Attributes as SlideAttributes } from "@netless/app-slide";
 import { TeleBoxColorScheme } from '@netless/telebox-insider';
-import { AddAppOptions, AddPageParams, BuiltinApps, WindowManager } from "@netless/window-manager";
+import { AddAppOptions, AddPageParams, WindowManager } from "@netless/window-manager";
 import { GlobalState, ImageInformation, MemberState, Room, SceneDefinition, ViewMode } from "white-web-sdk";
 import { addBridgeLogHook, createPageState } from "../utils/Funs";
 import { logger } from "../utils/Logger";
@@ -19,14 +21,14 @@ import {
 } from "./UnifiedPageControl";
 import { pptNamespace, RemovePageParams, roomNamespace, roomStateNamespace, roomSyncNamespace } from "@netless/whiteboard-bridge-types";
 
-export function registerBridgeRoom(aRoom: Room) {
+export function registerBridgeRoom(aRoom: Room, enableApplianceDiagrams: boolean) {
     window.room = aRoom;
     registerDisplayerBridge(aRoom);
 
     // FIXME:同步方法尽量还是放在同步方法里。
     // 由于 Android 不方便改，暂时只把新加的 get 方法放在此处。dsbridge 注册时，同一个注册内容，会被覆盖，而不是合并。
     register(roomNamespace, new RoomBridge());
-    registerAsyn(roomNamespace, new RoomAsyncBridge(aRoom));
+    registerAsyn(roomNamespace, new RoomAsyncBridge(aRoom, enableApplianceDiagrams));
     register(pptNamespace, new RoomPPTBridge(aRoom));
     register(roomSyncNamespace, new RoomSyncBridge(aRoom));
     register(roomStateNamespace, new RoomStateBridge(aRoom));
@@ -85,7 +87,7 @@ function makeSlideParams(scenes: SceneDefinition[]): {
 function addWindowApp(
     params: Parameters<WindowManager["addApp"]>[0]
 ): Promise<string | undefined> {
-    return window.manager!.addApp(params);
+    return window.manager!.addApp({ ...params, kind: resolveBuiltinAppKind(params.kind) });
 }
 
 function addSlideApp(
@@ -111,7 +113,7 @@ function addSlideApp(
             });
         } else {
             return addWindowApp({
-                kind: BuiltinApps.DocsViewer,
+                kind: "DocsViewer",
                 options: {
                     scenePath,
                     title,
@@ -262,7 +264,49 @@ export class RoomSyncBridge {
 
 export class RoomAsyncBridge {
     private call = scopedCall();
-    constructor(readonly room: Room) { }
+    constructor(readonly room: Room, private readonly enableApplianceDiagrams = false) { }
+    insertDiagram = async (kind: string, source: string, id: string, responseCallback: any) => {
+        try {
+            if (!this.enableApplianceDiagrams || !this.room.appliance) throw new Error("ApplianceDiagramsUnavailable");
+            if (this.room.phase !== "connected" || !this.room.isWritable) throw new Error("DiagramRequiresWritableRoom");
+            if ((kind !== "markmap" && kind !== "mermaid") || typeof source !== "string" || !source.trim() || !id) {
+                throw new Error("InvalidDiagramParameters");
+            }
+            const appliance = this.room.appliance as AppliancePluginInstance;
+            const manager = this.room.windowManager as WindowManager | undefined;
+            const focusedAppId = () => manager?.boxState === "minimized" ? undefined : manager?.focused;
+            const appId = focusedAppId();
+            const data = kind === "mermaid" ? ["# Mermaid", "", "```mermaid", source, "```"].join("\n") : source;
+            let scenePath: string | undefined;
+            const deadline = Date.now() + 8000;
+            do {
+                if (window.room !== this.room || this.room.phase !== "connected") throw new Error("StaleScope");
+                if (!this.room.isWritable) throw new Error("DiagramRequiresWritableRoom");
+                if (focusedAppId() !== appId) throw new Error("DiagramTargetChanged");
+                const view = appId ? manager?.queryOne(appId)?.view : manager?.mainView;
+                if (!manager || (view?.divElement && view.focusScenePath)) {
+                    const currentPath = view?.focusScenePath || this.room.state.sceneState.scenePath;
+                    if (scenePath !== undefined && currentPath !== scenePath) throw new Error("DiagramTargetChanged");
+                    scenePath = currentPath;
+                    const { centerX, centerY } = view?.camera || this.room.state.cameraState;
+                    // Appliance returns undefined before the target can accept a mutation.
+                    const result = await appliance.insertMarkmap(appId || "mainView", {
+                        uuid: id, data, centerX, centerY, width: 400, height: 260, locked: false,
+                        ...(kind === "markmap" ? { presentation: { layout: "tree", theme: "cards" } } : {}),
+                    });
+                    if (result) {
+                        if (window.room !== this.room || this.room.phase !== "connected") throw new Error("StaleScope");
+                        responseCallback(result);
+                        return;
+                    }
+                }
+                await new Promise(resolve => setTimeout(resolve, 150));
+            } while (Date.now() < deadline);
+            throw new Error("DiagramViewNotReady");
+        } catch (error) {
+            responseCallback(failure(error instanceof Error ? error.message : String(error)));
+        }
+    };
     redo = (responseCallback: any) => {
         const count = this.room.redo();
         responseCallback(count);
