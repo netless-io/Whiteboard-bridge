@@ -55,6 +55,7 @@ interface ExtraNativeJoinRoomParams {
   appliancePluginOptions?: Record<string, any>;
   windowParams?: NativeWindowParams;
   __nativeTags?: { initializationStartMs?: unknown };
+  enableActionFrameResult?: boolean;
 }
 
 type NativePresentationViewport = {
@@ -561,7 +562,7 @@ class SDKBridge {
         }
     };
 
-    getLifecycle = (callback: any) => callback(JSON.stringify({documentId}));
+    getLifecycle = (callback: any) => callback(JSON.stringify({documentId, supportsIllusionQueueLength: true}));
 
     getSlideVolume = (callback: (value: string) => void) => {
         callback(JSON.stringify({ volume: Slide.volumeAdjuster.volume }));
@@ -780,13 +781,13 @@ class SDKBridge {
         let acquiredRoom: Room | undefined;
         try {
             const nativeLayers = splitNativeConfiguration(nativeParams);
-            const {timeout: defaultTimeout, cameraBound: defaultCameraBound, windowParams: defaultWindowParams, nativeWebSocket: defaultSocket, appliancePluginOptions: defaultPlugin, ...nativeJoinDefaults} = nativeLayers.defaults;
-            const {timeout = 45000, cameraBound, windowParams, disableCameraTransform, nativeWebSocket, appliancePluginOptions, ...joinRoomParams} = nativeLayers.explicit;
+            const {timeout: defaultTimeout, cameraBound: defaultCameraBound, windowParams: defaultWindowParams, nativeWebSocket: defaultSocket, appliancePluginOptions: defaultPlugin, enableActionFrameResult: defaultFrameResults, ...nativeJoinDefaults} = nativeLayers.defaults;
+            const {timeout = 45000, cameraBound, windowParams, disableCameraTransform, nativeWebSocket, appliancePluginOptions, enableActionFrameResult, ...joinRoomParams} = nativeLayers.explicit;
             const setupLayers = splitNativeConfiguration(setup);
             const {useMultiViews, enableSyncedStore} = setup;
             const invisiblePlugins = [...useMultiViews ? [WindowManager as any] : []];
             window.nativeWebSocket = nativeWebSocket;
-            const roomCallbackHandler = new RoomCallbackHandler(task);
+            const roomCallbackHandler = new RoomCallbackHandler(task, (enableActionFrameResult ?? defaultFrameResults) === true);
             task.transportStarted = true;
             const aRoom = await joiningSdk.joinRoom(withDynamicConfigDefaults({
                 disableMagixEventDispatchLimit: useMultiViews,
