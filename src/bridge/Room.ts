@@ -247,8 +247,13 @@ function recoverSlideSyncRequest(...args: unknown[]) {
             jsStack: typeof details?.stack === "string" ? details.stack : undefined,
         } }));
     });
-    // Once ready, retain the request log previously supplied by the Room namespace hook.
-    if (roomReady) logger("recoverSlideSync", ...args);
+    if (roomReady) {
+        try {
+            logger("recoverSlideSync", ...args);
+        } catch {
+            // The recovery promise owns the reply even when logging fails.
+        }
+    }
     return result;
 }
 

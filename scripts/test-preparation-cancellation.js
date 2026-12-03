@@ -49,7 +49,17 @@ async function slideRecoveryDuringJoin() {
     const roomNames = ['recoverSlideSync', 'recoverSlideSyncRequest', 'registerSlideSyncRecovery', 'RoomAsyncBridge'];
     const roomSource = roomFile.statements.filter(node => roomNames.includes(node.name?.text)).map(node => node.getText(roomFile)).join('\n');
     const requestLogs = [];
-    const roomApi = load(roomSource, { ...adapter, ...life, roomNamespace: 'room', window: win, logger: (...args) => requestLogs.push(args) });
+    let logFailures = 0;
+    const roomApi = load(roomSource, {
+        ...adapter, ...life, roomNamespace: 'room', window: win,
+        logger(...args) {
+            if (typeof args[1] !== 'string') {
+                logFailures++;
+                throw new Error('request logging failed');
+            }
+            requestLogs.push(args);
+        },
+    });
     const setupSource = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'setupScopedSlide').getText(source);
     let storeReady, restoreCalls = 0;
     const instance = {
@@ -125,6 +135,9 @@ async function slideRecoveryDuringJoin() {
             assert.deepEqual(await recover(scope), {});
             assert.equal(restoreCalls, generation);
             assert.deepEqual(requestLogs.at(-1), ['recoverSlideSync', 'app', 'slide']);
+            assert.equal((await recover(scope, { hasOwnProperty: 0 })).__error.code, 'SLIDE_SYNC_RECOVERY_INVALID_ARGUMENT');
+            assert.equal(logFailures, generation);
+            assert.equal(restoreCalls, generation, 'malformed requests must not reach Slide');
         } finally {
             storeReady.resolve({ destroy() {} });
             await joining;
@@ -133,7 +146,7 @@ async function slideRecoveryDuringJoin() {
     }
     console.log('PASS first-render Slide recovery replies during join and rejoin, then recovers on the same scope');
 }
-(async () => {
+async function main() {
     {
         const e = environment('resources');
         const closing = e.owner.leave(e.scope(1)); await flush();
@@ -162,4 +175,12 @@ async function slideRecoveryDuringJoin() {
         console.log('PASS optional failed/pending probe cannot block actual connection and normal plugin initialization');
     }
     await slideRecoveryDuringJoin();
-})().catch(error => { console.error(error); process.exitCode = 1; });
+}
+
+let timeout;
+const watchdog = new Promise((_, reject) => {
+    timeout = setTimeout(() => reject(Error('Room preparation cancellation suite did not finish within 10 seconds')), 10000);
+});
+Promise.race([main(), watchdog])
+    .catch(error => { console.error(error); process.exitCode = 1; })
+    .finally(() => clearTimeout(timeout));
