@@ -1188,6 +1188,25 @@
   resolved "https://registry.npmjs.org/@discoveryjs/json-ext/-/json-ext-0.5.6.tgz"
   integrity sha512-ws57AidsDvREKrZKYffXddNkyaF14iHNHm8VQnZH6t99E8gczjNN0GpvcGny0imC80yQ0tHz1xVUKk/KFQSUyA==
 
+"@formatjs/fast-memoize@3.1.8":
+  version "3.1.8"
+  resolved "https://registry.npmjs.org/@formatjs/fast-memoize/-/fast-memoize-3.1.8.tgz#1442251fe4107ba127904c22a815fae33a961c98"
+  integrity sha512-Y9YFFfeBDkAWmLWD3LVNHbHlyELsP2lYRNoY6+QhtPh1/ujCiX5QYBzAqe0cWdkCxKVezHLt0qjWz1veEUV7UA==
+
+"@formatjs/intl-localematcher@0.10.3":
+  version "0.10.3"
+  resolved "https://registry.npmjs.org/@formatjs/intl-localematcher/-/intl-localematcher-0.10.3.tgz#779c81adb4f6b48e18adafb10a970ffa80cb0c12"
+  integrity sha512-qHGNMjYbewa1uteT7VFPot2+q9glcBMVRQhmQNXgNYia35Arzln7vJ4Zyj6ktm6POzRc3SW/CTAhhSnMQSFvJg==
+  dependencies:
+    "@formatjs/fast-memoize" "3.1.8"
+
+"@formatjs/intl-segmenter@12.3.4":
+  version "12.3.4"
+  resolved "https://registry.npmjs.org/@formatjs/intl-segmenter/-/intl-segmenter-12.3.4.tgz#a96d7c86e47605b1580f531a1279891e0fc6787b"
+  integrity sha512-p3kBH2FsygwXa3xfK4KmATTF8nN52SxCAZtQw3JWxcornSXS/85OkLuntqjTpBmk8LNxtMTnyNZgtKT6AOkpLg==
+  dependencies:
+    "@formatjs/intl-localematcher" "0.10.3"
+
 "@gera2ld/jsx-dom@^2.2.2":
   version "2.2.2"
   resolved "https://registry.npmjs.org/@gera2ld/jsx-dom/-/jsx-dom-2.2.2.tgz#38bf7174cb90e0b1c327c332555ad975c2922e5c"

@@ -44,6 +44,7 @@
         "mdast-util-gfm-autolink-literal": "2.0.0"
     },
     "dependencies": {
+        "@formatjs/intl-segmenter": "12.3.4",
         "@netless/app-slide": "0.2.111",
         "@netless/appliance-plugin": "2.0.0-beta.0",
         "@netless/combine-player": "^1.1.1",

@@ -22,6 +22,8 @@ config = {
     filename: `[name].[contenthash:8].js`,
     // Resolve lazy chunks beside index.html for file: and rawfile pages too.
     publicPath: "",
+    // A failed optional preload must let the next import retry module execution.
+    strictModuleExceptionHandling: true,
   },
   target: ["web", "es5"],
   resolve: {
