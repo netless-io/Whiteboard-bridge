@@ -1,7 +1,7 @@
 import {logger} from '../utils/Logger'
 import { scopedCall } from '../bridge';
 import {createPageState} from '../utils/Funs'
-import {RoomPhase, RoomState} from "white-web-sdk";
+import {ActionFrameResult, ActionQueueError, IllusionQueuePressure, RoomState} from "white-web-sdk";
 import {NativeDisplayerState} from '../bridge/Displayer';
 
 import { lifecycle, Task } from "../bridge/Lifecycle";
@@ -10,7 +10,28 @@ type NativeRoomState = RoomState & NativeDisplayerState;
 
 export class RoomCallbackHandler {
     private call = scopedCall();
-    constructor(private task?: Task) {}
+    constructor(private task?: Task, enableActionFrameResult = false) {
+        if (enableActionFrameResult) {
+            this.onActionFrameResult = event => this.emitQueueEvent("room.fireActionFrameResult", event);
+        }
+    }
+
+    onIllusionQueuePressure = (event: IllusionQueuePressure) => {
+        this.emitQueueEvent("room.fireIllusionQueuePressure", event);
+    };
+
+    onActionQueueError = (event: ActionQueueError) => {
+        this.emitQueueEvent("room.fireActionQueueError", event);
+    };
+
+    onActionFrameResult?: (event: ActionFrameResult) => void;
+
+    private emitQueueEvent(method: string, event: IllusionQueuePressure | ActionQueueError | ActionFrameResult): void {
+        const task = this.task;
+        if (task && !task.cancelled && lifecycle.accepts(task.scope)) {
+            this.call(method, JSON.stringify(event));
+        }
+    }
     // RoomCallbacks
     onPhaseChanged = (phase) => {
         if (this.task) lifecycle.phase(this.task, phase);
