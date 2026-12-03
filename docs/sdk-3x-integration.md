@@ -6,4 +6,6 @@ Multi-window replay in `white-web-sdk@3.0.0-beta.0` initializes WindowManager fr
 
 `enableApplianceDiagrams` enables Mermaid and Markmap in Appliance rooms. It requires `enableAppliancePlugin`. A diagram insertion request with either capability unavailable returns `ApplianceDiagramsUnavailable`.
 
+The Markmap layout bundle pins `mdast-util-gfm-autolink-literal` to 2.0.0. Its later 2.x versions use regular expression lookbehind, which iOS 12 WebKit rejects when loading the bundle.
+
 The existing IFrame, cursor, and audio/video packages still declare White Web SDK 2.x or React 16 peer ranges. Their specialized interactions are outside the 3.0 beta test matrix.

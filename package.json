@@ -40,7 +40,8 @@
     },
     "resolutions": {
         "**/video.js": "7.10.0",
-        "mermaid/d3": "7.9.0"
+        "mermaid/d3": "7.9.0",
+        "mdast-util-gfm-autolink-literal": "2.0.0"
     },
     "dependencies": {
         "@netless/app-slide": "0.2.111",
