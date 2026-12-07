@@ -532,6 +532,10 @@ export class RoomAsyncBridge {
         return responseCallback(JSON.stringify(this.room.state.broadcastState));
     }
 
+    getIllusionQueueLength = (responseCallback: (length: number) => void) => {
+        responseCallback(this.room.getIllusionQueueLength());
+    };
+
     getRoomPhase = (responseCallback: any) => {
         return responseCallback(this.room.phase);
     }
