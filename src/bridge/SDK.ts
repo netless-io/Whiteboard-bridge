@@ -36,10 +36,11 @@ import { RoomCallbackHandler } from "../native/RoomCallbackHandler";
 import { addBridgeLogHook, createPageState } from "../utils/Funs";
 import { lastSchedule, ReplayerCallbackHandler, ReplayerCallbackHandlerImp } from "../native/ReplayerCallbackHandler";
 import CombinePlayerFactory from "@netless/combine-player";
-import { registerBridgeRoom } from "./Room";
+import { registerBridgeRoom, registerSlideSyncRecovery } from "./Room";
 import { registerPlayerBridge } from "./Player";
 import { RtcAudioMixingClient } from '../RtcAudioMixingClient';
 import { SDKCallbackHandler } from '../native/SDKCallbackHandler';
+import type { SlideResourceRetryInfo } from "../native/SDKCallbackHandler";
 import { destroySyncedStore, initSyncedStore } from './SyncedStore'
 import { SlideLoggerPlugin } from '../utils/SlideLogger';
 import { RtcAudioEffectClient } from '../RtcAudioEffectClient';
@@ -240,6 +241,22 @@ function resolveBackgroundImageViewId(event: BackgroundImageLoadEvent): string {
 }
 
 export const sdkCallbackHandler = new SDKCallbackHandler();
+
+function setupScopedSlide(context: Parameters<typeof SlideApp.setup>[0]) {
+    const task = lifecycle.task;
+    if (task && task.object === context.getDisplayer()) {
+        // Bind before Slide starts loading resources during setup.
+        const { scope } = task;
+        const app = context.getAppProxy();
+        const getAppOptions = context.getAppOptions.bind(context);
+        const onResourceMaxRetries = (url: string, error: Error, info?: SlideResourceRetryInfo) => {
+            if (task.cancelled || !lifecycle.accepts(scope) || app.isDestroyed || app.appContext !== context) return;
+            inScope(scope, () => sdkCallbackHandler.onSlideResourceMaxRetries(url, error, info));
+        };
+        context.getAppOptions = () => ({ ...getAppOptions(), onResourceMaxRetries });
+    }
+    return SlideApp.setup(context);
+}
 
 let divRef: ()=>(HTMLElement | undefined);
 
@@ -689,14 +706,9 @@ class SDKBridge {
                 },
                 urlInterrupter: slideUrlInterrupter,
                 ...slideAppOptions,
-                onResourceMaxRetries: (url: string, error: Error) => {
-                    sdkCallbackHandler.onSlideResourceMaxRetries(url, error);
-                },
             },
             addHooks: addHooksSlide,
-            src: async () => {
-                return SlideApp;
-            },
+            src: async () => ({ ...SlideApp, setup: setupScopedSlide }),
         });
         for (const v of window.appRegisterParams || []) {
             WindowManager.register({
@@ -822,6 +834,8 @@ class SDKBridge {
                 if (room === aRoom) room = undefined;
             });
             if (task.cancelled) throw new Error("Cancelled");
+            // Slide setup can notify Native before the rest of the Room APIs are ready.
+            inScope(task.scope, registerSlideSyncRecovery);
             room = aRoom;
             let roomState = aRoom.state;
             if (aRoom.useMultiViews) {

@@ -42,4 +42,20 @@ for (const nativeStart of invalidStarts) {
     assert.deepEqual({...delivered.at(-1)[2]}, epochStart, `Invalid Native T0 ${JSON.stringify(nativeStart)}`);
 }
 
+const retryError = new Error("HTTP 503");
+handler.onSlideResourceMaxRetries("slide-4.json", retryError);
+assert.deepEqual(JSON.parse(JSON.stringify(delivered.at(-1))), ["sdk.slideResourceMaxRetries", {
+    url: "slide-4.json", message: retryError.message, jsStack: retryError.stack,
+}]);
+for (const info of [
+    { appId: "Slide-window", slideId: "instance", pageIndex: 4, isPreload: false },
+    { appId: "Slide-window", slideId: "instance", pageIndex: null, isPreload: true },
+]) {
+    handler.onSlideResourceMaxRetries("slide-4.json", retryError, info);
+    assert.deepEqual(JSON.parse(JSON.stringify(delivered.at(-1))), ["sdk.slideResourceMaxRetries", {
+        url: "slide-4.json", message: retryError.message, jsStack: retryError.stack, ...info,
+    }]);
+}
+console.log("PASS Slide resource retry callback context and legacy payload");
+
 console.log("PASS actual SDK callback: source endpoint, valid Native wire formats, invalid T0 omission, fractional durations, clock adjustments, new join isolation and Web omission");
