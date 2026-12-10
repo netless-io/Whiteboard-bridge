@@ -22,7 +22,7 @@
         "sync-foundation-worker": "yarn sync-foundation-worker:generate && yarn patch-foundation-worker",
         "build": "tsc && webpack --mode production && touch ./build/$(git rev-parse --short HEAD) && git status -s >> ./build/$(git rev-parse --short HEAD)",
         "buildDev": "tsc && webpack --mode development && touch ./build/$(git rev-parse --short HEAD) && git status -s >> ./build/$(git rev-parse --short HEAD)",
-        "check": "tsc && yarn test:websocket-hook && yarn test:room-initialization-progress && yarn test:room-preparation && yarn test:preload-completion && yarn test:appliance-worker-urls && yarn test:session-lifecycle && yarn test:room-api-results && yarn test:action-queue && yarn test:preparation-cancellation && yarn test:background-image-view-id && yarn test:slide-performance-defaults && yarn test:slide-app-options && yarn test:unified-page-control && yarn test:dynamic-config-runtime",
+        "check": "tsc && yarn test:websocket-hook && yarn test:room-initialization-progress && yarn test:room-preparation && yarn test:preload-completion && yarn test:appliance-worker-urls && yarn test:session-lifecycle && yarn test:room-api-results && yarn test:action-queue && yarn test:preparation-cancellation && yarn test:slide-setup-recovery && yarn test:background-image-view-id && yarn test:slide-performance-defaults && yarn test:slide-app-options && yarn test:unified-page-control && yarn test:dynamic-config-runtime",
         "test:websocket-hook": "node scripts/test-websocket-hook.js",
         "precy:server": "yarn sync-foundation-worker",
         "cy:server": "webpack-dev-server --mode development --host localhost --port 8760",
@@ -31,6 +31,7 @@
         "test:background-image-view-id": "node scripts/test-background-image-view-id.js",
         "test:slide-app-options": "node scripts/test-slide-app-options.js",
         "test:slide-performance-defaults": "node scripts/test-slide-performance-defaults.js",
+        "test:slide-setup-recovery": "node scripts/test-slide-setup-recovery.js",
         "test:unified-page-control": "node scripts/test-unified-page-control.js",
         "test:session-lifecycle": "node scripts/test-session-lifecycle.js",
         "test:action-queue": "node scripts/test-action-queue.js",
@@ -43,7 +44,7 @@
         "**/video.js": "7.10.0"
     },
     "dependencies": {
-        "@netless/app-slide": "0.2.111",
+        "@netless/app-slide": "0.2.112",
         "@netless/appliance-plugin": "1.1.52",
         "@netless/combine-player": "^1.1.1",
         "@netless/cursor-tool": "^0.1.1",
