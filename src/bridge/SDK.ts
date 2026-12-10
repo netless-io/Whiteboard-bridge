@@ -32,6 +32,7 @@ import {
 } from "./BackgroundImageViewId";
 import { RoomPreparation, resolveBuiltinAppPreloadKinds, resolveApplianceOptionsForRoom } from "./RoomPreparation";
 import { NativeSlideAppOptions, resolveNativeSlideAppOptions } from "./SlideAppOptions";
+import { observeSlideSetup } from "./SlideSetup";
 import { RoomCallbackHandler } from "../native/RoomCallbackHandler";
 import { addBridgeLogHook, createPageState } from "../utils/Funs";
 import { lastSchedule, ReplayerCallbackHandler, ReplayerCallbackHandlerImp } from "../native/ReplayerCallbackHandler";
@@ -248,9 +249,10 @@ function setupScopedSlide(context: Parameters<typeof SlideApp.setup>[0]) {
         // Bind before Slide starts loading resources during setup.
         const { scope } = task;
         const app = context.getAppProxy();
+        const isCurrentSetup = observeSlideSetup(app, context);
         const getAppOptions = context.getAppOptions.bind(context);
         const onResourceMaxRetries = (url: string, error: Error, info?: SlideResourceRetryInfo) => {
-            if (task.cancelled || !lifecycle.accepts(scope) || app.isDestroyed || app.appContext !== context) return;
+            if (task.cancelled || !lifecycle.accepts(scope) || app.isDestroyed || app.appContext !== context || !isCurrentSetup()) return;
             inScope(scope, () => sdkCallbackHandler.onSlideResourceMaxRetries(url, error, info));
         };
         context.getAppOptions = () => ({ ...getAppOptions(), onResourceMaxRetries });

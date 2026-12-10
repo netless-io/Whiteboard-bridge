@@ -8,6 +8,7 @@ import { addBridgeLogHook, createPageState } from "../utils/Funs";
 import { logger } from "../utils/Logger";
 import { registerDisplayerBridge } from "./Displayer";
 import { call, register, registerAsyn, registerAsyncMethod } from ".";
+import { hasFailedSlideSetup } from "./SlideSetup";
 import {
     dispatchDocsEventOuter,
     fitOriginSizeAndCameraOuter,
@@ -209,6 +210,9 @@ async function recoverSlideSync(manager: WindowManager | undefined, appId: unkno
     }
     if (app?.kind !== "Slide" || app.isDestroyed) {
         return failure("SLIDE_SYNC_RECOVERY_INSTANCE_INVALIDATED", "The original Slide window is unavailable");
+    }
+    if (hasFailedSlideSetup(app)) {
+        return failure("SLIDE_SYNC_RECOVERY_INSTANCE_INVALIDATED", "The original Slide initialization failed");
     }
     const result = app.appResult as unknown as SlideRecoveryAppResult | undefined;
     if (!result) {

@@ -38,6 +38,7 @@ async function slideRecoveryDuringJoin() {
     }
     const timers = { setTimeout: () => ({}), clearTimeout() {} };
     const life = load(fs.readFileSync(path.join(root, 'Lifecycle.ts'), 'utf8'), timers);
+    const setupState = load(fs.readFileSync(path.join(root, 'SlideSetup.ts'), 'utf8'), {});
     const events = [];
     const win = { _dsbridge: { call(method, wire) { events.push({ method, data: JSON.parse(wire).data }); } } };
     const transportSource = fs.readFileSync(path.join(__dirname, '../node_modules/@netless/webview-bridge/src/bridge.ts'), 'utf8');
@@ -51,7 +52,7 @@ async function slideRecoveryDuringJoin() {
     const requestLogs = [];
     let logFailures = 0;
     const roomApi = load(roomSource, {
-        ...adapter, ...life, roomNamespace: 'room', window: win,
+        ...adapter, ...life, ...setupState, roomNamespace: 'room', window: win,
         logger(...args) {
             if (typeof args[1] !== 'string') {
                 logFailures++;
@@ -64,10 +65,11 @@ async function slideRecoveryDuringJoin() {
     let storeReady, restoreCalls = 0;
     const instance = {
         kind: 'Slide', isDestroyed: false,
+        waitForSetup: () => Promise.resolve(instance.appResult),
         appResult: { slide: () => ({ slideId: 'slide' }), async recoverSlideSync() { restoreCalls++; } },
     };
     const sdk = load(`${setupSource}\nexports.setup = setupScopedSlide; exports.join = ${joinSource};`, {
-        ...life, room: undefined, window: win, cursorAdapter: undefined, WindowManager: {},
+        ...life, ...setupState, room: undefined, window: win, cursorAdapter: undefined, WindowManager: {},
         nativeConfig: { useMultiViews: true, enableSyncedStore: true },
         sdk: { async joinRoom() { return { useMultiViews: true, state: {}, phase: 'connected', async disconnect() { this.phase = 'disconnected'; } }; } },
         splitNativeConfiguration: input => ({ defaults: {}, explicit: input }), resolveNativeConfiguration: input => input,

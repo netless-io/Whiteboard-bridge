@@ -49,9 +49,11 @@ Call `room.recoverSlideSync` asynchronously with `[appId, slideId]`. Bridge look
 | --- | --- |
 | `SLIDE_SYNC_RECOVERY_INVALID_ARGUMENT` | Both IDs are required. |
 | `SLIDE_SYNC_RECOVERY_NOT_READY` | The Room, manager, window or Slide instance is initializing. A first-render resource failure can arrive while the Room is still joining. |
-| `SLIDE_SYNC_RECOVERY_INSTANCE_INVALIDATED` | The window closed or its Slide instance changed. |
+| `SLIDE_SYNC_RECOVERY_INSTANCE_INVALIDATED` | The window closed, its Slide instance changed, or WindowManager abandoned its initialization. End recovery for that instance. |
 | `SLIDE_SYNC_RECOVERY_UNSUPPORTED` | The active app-slide build lacks the recovery method. |
 | `SLIDE_SYNC_RECOVERY_UNAVAILABLE` | Slide has no usable synchronization state. |
 | `SLIDE_SYNC_RECOVERY_CANCELLED` | Slide cancelled the recovery. |
 | `RESOURCE_ERROR` | A resource failed again during recovery. |
 | `SLIDE_SYNC_RECOVERY_FAILED` | The failure supplied neither a string code nor a Slide error type. |
+
+`NOT_READY` applies while initialization is still pending. Bridge observes WindowManager's setup result: after a setup failure or timeout, it drops resource-retry notifications from that attempt and returns `INSTANCE_INVALIDATED` to any recovery request from an earlier dialog. A new initialization attempt is tracked separately.

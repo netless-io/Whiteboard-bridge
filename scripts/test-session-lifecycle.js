@@ -337,6 +337,10 @@ process.stdout.write('PASS setup reuses equivalent JSON snapshots, preserves arr
 test('Slide retry callbacks retain the originating Room scope from first render through replacement', async () => {
   const owner = new Lifecycle();
   const sdkCallbackHandler = new mediaModule.exports.SDKCallbackHandler();
+  const setupState = {exports: {}};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(require('path').join(__dirname, '../src/bridge/SlideSetup.ts'), 'utf8'), {
+    compilerOptions: {module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2019},
+  }).outputText, {module: setupState, exports: setupState.exports});
   const ast = ts.createSourceFile('SDK.ts', sdkSource, ts.ScriptTarget.Latest, true);
   const scopeSetup = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'setupScopedSlide');
   let registration;
@@ -364,6 +368,7 @@ ${registration}`, {
     compilerOptions: {target: ts.ScriptTarget.ES2019},
   }).outputText;
   vm.runInNewContext(code, {
+    ...setupState.exports,
     WindowManager: {register(value) { registered = value; }},
     slideKind: 'Slide', slideAppOptions: {enableSharedMediaVolume: true}, slideUrlInterrupter: undefined,
     addHooksSlide: undefined, SlideApp: slideApp, sdkCallbackHandler, lifecycle: owner, inScope: moduleObject.exports.inScope,
@@ -381,7 +386,7 @@ ${registration}`, {
     return {room, task};
   }
   function startSlide(room, failFirstRender = false) {
-    const proxy = {isDestroyed: false};
+    const proxy = {isDestroyed: false, waitForSetup: () => setupResult};
     const context = {
       appId: info.appId,
       failFirstRender,

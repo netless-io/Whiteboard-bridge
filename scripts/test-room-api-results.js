@@ -4,6 +4,10 @@ const path = require('path');
 const vm = require('vm');
 const assert = require('assert').strict;
 const ts = require('typescript');
+const setupState = { exports: {} };
+vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/bridge/SlideSetup.ts'), 'utf8'), {
+  compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS },
+}).outputText, { module: setupState, exports: setupState.exports });
 const source = fs.readFileSync(path.join(__dirname, '../src/bridge/Room.ts'), 'utf8');
 const ast = ts.createSourceFile('Room.ts', source, ts.ScriptTarget.Latest, true);
 const declarations = ast.statements.filter(n => n.name && ['recoverSlideSync', 'recoverSlideSyncRequest', 'RoomAsyncBridge'].includes(n.name.text));
@@ -11,6 +15,7 @@ assert.equal(declarations.length, 3);
 const code = ts.transpileModule(declarations.map(n => n.getText(ast)).join('\n') + '\nexports.recoverSlideSync = recoverSlideSyncRequest;', { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS } }).outputText;
 function environment(manager) {
   const context = {
+    ...setupState.exports,
     exports: {}, window: { manager }, lifecycle: { state: 'active' }, scopedCall: () => () => {}, logger() {},
     failure: (code, message) => JSON.stringify({ __error: { code, message } }),
   };
