@@ -1109,10 +1109,10 @@
   resolved "https://registry.npmjs.org/@juggle/resize-observer/-/resize-observer-3.3.1.tgz"
   integrity sha512-zMM9Ds+SawiUkakS7y94Ymqx+S0ORzpG3frZirN3l+UlXUmSUR7hF4wxCVqW+ei94JzV5kt0uXBcoOEAuiydrw==
 
-"@netless/app-slide@0.2.112-alpha.0":
-  version "0.2.112-alpha.0"
-  resolved "https://registry.npmjs.org/@netless/app-slide/-/app-slide-0.2.112-alpha.0.tgz#0e5506bf75ff54c1eb401eef6b7f40a10f9c8481"
-  integrity sha512-rFoC7oVBdS0OMkAbySJqFeR3ZozIcQSrisMIRcWlsUGVrQ3WH7rP8DLpfSKu6pLwDBWq+EdW9mOsNmrI7Jjkaw==
+"@netless/app-slide@0.2.112":
+  version "0.2.112"
+  resolved "https://registry.npmjs.org/@netless/app-slide/-/app-slide-0.2.112.tgz#3c141f189394dbb9ec2f78bd8fece426fe05b174"
+  integrity sha512-Xz65C4hxSSHqTtHnq/E3oR1YLDCuLXP9adfZW55/8XvboUpEM7gHkKL7qscRF4ItUI3i5vcXQPkpL2MsxrhUlw==
 
 "@netless/appliance-plugin@1.1.52":
   version "1.1.52"

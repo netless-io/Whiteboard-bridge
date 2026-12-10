@@ -35,7 +35,7 @@ Native 入房计时从公开 Native `joinRoom()` 入口开始，调用后发生�
 
 `src/bridge/SlideAppOptions.ts` owns the complete JSON-only contract (34 keys). SDK setup validates types, optional values, nested fixedFrameSize and the new numeric ranges before installing plugins. Native callback functions use the existing listener/RTC/PCM channels. SDK setup rejects function keys in `slideAppOptions`. RTC handlers live for the SDK. The iOS, Android and Harmony transports add `__whiteScope` on Native-to-Bridge Room notifications, and Bridge validates the document and Room generation of each scoped notification.
 
-Bridge pins `@netless/app-slide` to `0.2.112-alpha.0`. The Native Slide options accepted at runtime are defined in `src/bridge/SlideAppOptions.ts`. The published `@netless/whiteboard-bridge-types@0.1.13` declares `debug` and `showRenderError`. An unknown key or invalid value fails SDK initialization and is returned through the scoped setup callback.
+Bridge pins `@netless/app-slide` to `0.2.112`. The Native Slide options accepted at runtime are defined in `src/bridge/SlideAppOptions.ts`. The published `@netless/whiteboard-bridge-types@0.1.13` declares `debug` and `showRenderError`. An unknown key or invalid value fails SDK initialization and is returned through the scoped setup callback.
 
 Run `yarn test:slide-app-options`, `yarn test:slide-performance-defaults` and `yarn test:session-lifecycle` to check these contracts.
 
