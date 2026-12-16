@@ -134,6 +134,7 @@ async function main() {
             validateBackgroundImageLoadOptions() {}, bindLocalLogStateChange() {}, convertBound: value => value,
             divRef: () => ({}), createAppState: () => ({}), createPageState: () => ({}),
             addManagerListener(manager) { window.manager = manager; if (options.failListener) throw Error('listener failed'); },
+            registerSlideSyncRecovery() {},
             registerBridgeRoom() { events.push('registerBridgeRoom'); if (options.failRegistration) throw Error('register failed'); },
             getApplianceWorkerUrls: (...args) => workerUrls.get(...args),
             prepareApplianceRendering: async options => {
