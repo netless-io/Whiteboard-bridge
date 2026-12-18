@@ -13,7 +13,20 @@ function abortError(): Error {
 // Preserve dictionary properties (including inherited properties) while hiding
 // a ponyfill signal from a native implementation that cannot consume it.
 function requestOptions(init: RequestInit | undefined, signal: AbortSignal | null | undefined): RequestInit {
-    const options = Object.create(init || null);
+    const options = Object.create(null);
+    // Forward dictionary reads to the original receiver. Inherited getters
+    // can depend on private instance state (e.g. a WeakMap keyed by init).
+    if (init) {
+        for (let current = init; current; current = Object.getPrototypeOf(current)) {
+            for (const key of Object.getOwnPropertyNames(current)) {
+                if (key === "signal" || Object.prototype.hasOwnProperty.call(options, key)) continue;
+                Object.defineProperty(options, key, {
+                    enumerable: Object.prototype.propertyIsEnumerable.call(current, key),
+                    get: () => init[key],
+                });
+            }
+        }
+    }
     Object.defineProperty(options, "signal", { value: signal, enumerable: true });
     return options;
 }
@@ -32,7 +45,8 @@ function installLegacyAbortFetch(): void {
     const xhrFetch = (nativeFetch as typeof fetch & { polyfill?: boolean }).polyfill === true;
     const nativeSignal = supportsRequestSignal ? null : undefined;
     function signalFor(input: RequestInfo, init?: RequestInit): AbortSignal | null | undefined {
-        return init && init.signal !== undefined ? init.signal :
+        const explicit = init?.signal;
+        return explicit !== undefined ? explicit :
             typeof NativeRequest === "function" && input instanceof NativeRequest ? input.signal : undefined;
     }
 
@@ -61,39 +75,41 @@ function installLegacyAbortFetch(): void {
         LegacyRequest.prototype = NativeRequest.prototype;
         window.Request = LegacyRequest as unknown as typeof Request;
     }
-    window.fetch = (input, init) => {
+    window.fetch = (input, init) => new Promise<Response>((resolve, reject) => {
+        // A throwing RequestInit getter must reject fetch's Promise.
         const signal = signalFor(input, init);
-        if (signal && signal.aborted) return Promise.reject(abortError());
-
-        if (xhrFetch) {
-            try {
-                return nativeFetch.call(window, new window.Request(input, init));
-            } catch (error) {
-                return Promise.reject(error);
-            }
+        if (signal?.aborted) {
+            reject(abortError());
+            return;
         }
+        // Isolate XHR's cancellation listeners from the caller's signal.
+        // In particular, whatwg-fetch may leave a listener when send throws.
+        const xhrController = xhrFetch ? new LegacyController() : undefined;
         // Native legacy fetch cannot consume a ponyfill signal. Cancel the
         // caller's wait and remove the listener on either outcome.
-        return new Promise<Response>((resolve, reject) => {
-            const onAbort = () => {
-                signal?.removeEventListener("abort", onAbort);
-                reject(abortError());
-            };
+        const onAbort = () => {
+            cleanup();
+            reject(abortError());
+            xhrController?.abort();
+        };
+        const cleanup = () => signal?.removeEventListener("abort", onAbort);
+        try {
             signal?.addEventListener("abort", onAbort);
-            try {
-                nativeFetch.call(window, input, requestOptions(init, nativeSignal)).then(response => {
-                    signal?.removeEventListener("abort", onAbort);
-                    resolve(response);
-                }, error => {
-                    signal?.removeEventListener("abort", onAbort);
-                    reject(error);
-                });
-            } catch (error) {
-                signal?.removeEventListener("abort", onAbort);
+            const result = xhrController
+                ? nativeFetch.call(window, new window.Request(input, requestOptions(init, xhrController.signal)))
+                : nativeFetch.call(window, input, requestOptions(init, nativeSignal));
+            result.then(response => {
+                cleanup();
+                resolve(response);
+            }, error => {
+                cleanup();
                 reject(error);
-            }
-        });
-    };
+            });
+        } catch (error) {
+            cleanup();
+            reject(error);
+        }
+    });
 }
 
 installLegacyAbortFetch();

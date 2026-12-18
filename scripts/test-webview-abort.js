@@ -73,7 +73,51 @@ async function run() {
   partialController.abort();
   await assert.rejects(partial.fetch(partialRequest), { name: 'AbortError' });
   assert.equal(await (await partial.fetch(partialRequest, { signal: null })).text(), 'ok');
+  const values = new WeakMap();
+  class Options {
+    constructor() { values.set(this, 'GET'); }
+    get method() { return values.get(this).toLowerCase(); }
+    get signal() { return null; }
+  }
+  const opts = Object.freeze(new Options());
+  assert.equal(new partial.Request('data:text/plain,ok', opts).method, 'GET');
+  assert.equal(await (await partial.fetch('data:text/plain,ok', opts)).text(), 'ok');
+  const error = new Error('signal getter');
+  const broken = { get signal() { throw error; } };
+  const rejected = partial.fetch('data:text/plain,ok', broken);
+  await assert.rejects(rejected, err => err === error);
+  await checkXhrCleanup();
   console.log('PASS WebView fetch cancellation, missing fetch, partial WebKit, native implementations and RequestInit semantics');
+}
+
+async function checkXhrCleanup() {
+  let abortCount = 0;
+  let failSend = true;
+  const pending = [];
+  class XHR {
+    open() {}
+    setRequestHeader() {}
+    getAllResponseHeaders() { return ''; }
+    send() {
+      if (failSend) throw new Error('send failed');
+      pending.push(this);
+    }
+    abort() { abortCount++; this.onabort(); }
+  }
+  const host = webview({ XMLHttpRequest: XHR });
+  const ctrl = new host.AbortController();
+  for (let i = 0; i < 3; i++) {
+    await assert.rejects(host.fetch('/fail', { signal: ctrl.signal }), /send failed/);
+    assert.equal(ctrl.signal.listeners.abort.length, 0);
+  }
+  failSend = false;
+  const first = host.fetch('/slow', { signal: ctrl.signal });
+  const second = host.fetch('/slow', { signal: ctrl.signal });
+  assert.equal(pending.length, 2);
+  ctrl.abort();
+  await Promise.all([first, second].map(p => assert.rejects(p, { name: 'AbortError' })));
+  assert.equal(abortCount, 2);
+  assert.equal(ctrl.signal.listeners.abort.length, 0);
 }
 
 async function checkRequestSemantics() {
