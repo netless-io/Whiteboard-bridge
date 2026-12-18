@@ -58,9 +58,78 @@ ohpm install @shengwang/whiteboard@0.2.20
 
 - Android 在 `SlideListener` 中使用 `onSlideRenderStart(String appId, int pageIndex)` 和 `onSlideRenderEnd(String appId, int pageIndex)`。新增的 `onSlideError` 重载携带 `appId`，旧回调继续兼容。
 - iOS 在 `WhiteSlideDelegate` 中使用 `onSlideRenderStart:pageIndex:` 和 `onSlideRenderEnd:pageIndex:`。新版错误回调可接收课件窗口 ID。
-- HarmonyOS 在 `WhiteboardCallbacks` 或 `SlideListener` 中使用 `onSlideRenderStart(appId, pageIndex)`、`onSlideRenderEnd(appId, pageIndex)` 和具有可选参数 `appId` 的 `onSlideError`。文字编辑选项 `appliancePluginOptions.textEditor` 新增可选的 `extendFontFaces`（每项包含 `fontFamily` 与 `src`）及毫秒单位的 `loadFontFacesTimeout`。
+- HarmonyOS 在 `WhiteboardCallbacks` 或 `SlideListener` 中使用 `onSlideRenderStart(appId, pageIndex)`、`onSlideRenderEnd(appId, pageIndex)` 和具有可选参数 `appId` 的 `onSlideError`。
 
 渲染开始与结束回调的 `pageIndex` 从 1 开始。错误回调移入业务处理时，继续保留对未知错误类型、无效页索引和缺失窗口 ID 的兼容。
+
+### HarmonyOS 自定义字体配置（WB-502）
+
+HarmonyOS 0.2.20 公开了 `ApplianceFontFaceOptions` 和 `ApplianceTextEditorOptions` 两个类型。开启多窗口及教具功能后，通过 `WhiteboardSdkOptions` 或 `WhiteboardRoomOptions` 的 `appliancePluginOptions.extras.textEditor` 配置字体。
+
+```ts
+export interface ApplianceFontFaceOptions {
+  fontFamily: string;
+  src: string;
+}
+
+export interface ApplianceTextEditorOptions {
+  showFloatBar?: boolean;
+  canSelectorSwitch?: boolean;
+  rightBoundBreak?: boolean;
+  extendFontFaces?: ApplianceFontFaceOptions[];
+  loadFontFacesTimeout?: number;
+}
+```
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `extendFontFaces` | `ApplianceFontFaceOptions[]`，可选 | 要注册的字体列表，默认空数组。字体将注册到 WebView 及启用的渲染 Worker。 |
+| `fontFamily` | `string`，必填 | 字体族名称，与 CSS `font-family` 中使用的名称一致。 |
+| `src` | `string`，必填 | 字体文件 URL，例如 HTTPS 上的 WOFF2 或 TTF 文件。地址须允许 WebView 读取及跨域访问。 |
+| `loadFontFacesTimeout` | `number`，可选 | 字体加载超时时间，单位毫秒，省略时由 Appliance Plugin 使用默认值 `20000`。 |
+
+现有的 `showFloatBar`、`canSelectorSwitch`、`rightBoundBreak` 均可省略，仅注册字体时可以继续采用插件默认值及动态配置。
+
+以下 ArkTS 示例适用于新建 `WhiteboardOptions` 配置。在初始化 SDK 前调用 `configureFonts`，使用实际字体文件 URL 替换示例地址。已有业务配置时，将字体字段和 CSS 合入现有选项。
+
+```ts
+import {
+  ApplianceTextEditorOptions,
+  WhiteboardOptions,
+  WindowParams
+} from '@shengwang/whiteboard';
+
+function configureFonts(options: WhiteboardOptions): void {
+  const textEditor: ApplianceTextEditorOptions = {
+    extendFontFaces: [
+      {
+        fontFamily: 'Noto Sans SC',
+        src: 'https://example.com/fonts/sc.woff2'
+      },
+      {
+        fontFamily: 'Noto Emoji',
+        src: 'https://example.com/fonts/emoji.woff2'
+      }
+    ],
+    loadFontFacesTimeout: 12000
+  };
+
+  options.useMultiViews = true;
+  options.enableAppliancePlugin = true;
+  options.appliancePluginOptions = { extras: { textEditor } };
+  options.windowParams = new WindowParams().setOverwriteStyles(
+    'html { font-family: "Noto Sans SC", "Noto Emoji", sans-serif; }'
+  );
+}
+```
+
+字体注册与默认字体选择分别由 `extendFontFaces` 和 `windowParams.overwriteStyles` 完成。多端应使用相同的字体名称、文件及回退顺序。
+
+- 默认关闭教具预加载，Room 配置可以按字段覆盖 SDK 配置。
+- 显式开启 `enablePreLoadAppliancePlugin` 并取得首次配置快照后，本次 WebView 文档沿用该快照。需在初始化 SDK 前设置字体列表和超时时间，后续 Room 配置不会覆盖已取得的快照。
+- 如果预准备未取得配置快照并回退到正常入房流程，按 Room 配置合并规则处理。
+
+[HarmonyOS 0.2.20 API 定义](https://github.com/netless-io/whiteboard-harmony/blob/0.2.20/library/src/main/ets/WhiteboardOptions.ets) · [WB-502 实现与接入说明](https://github.com/netless-io/whiteboard-harmony/pull/21)
 
 ## 发布前真机验收
 
