@@ -2,7 +2,7 @@ import "@netless/canvas-polyfill";
 import "whatwg-fetch";
 // Install after fetch and before SDK startup. Legacy WebViews can lack
 // AbortController or Request.signal, both needed by cancellable font loads.
-import "abortcontroller-polyfill/dist/polyfill-patch-fetch";
+import "./LegacyAbortFetch";
 import { ResizeObserver  } from "@juggle/resize-observer";
 
 // Android vendors may report a newer WebView package while embedding an older

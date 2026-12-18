@@ -62,7 +62,78 @@ async function run() {
   const native = { fetch, Request, AbortController, AbortSignal };
   const modern = webview(native);
   for (const key of Object.keys(native)) assert.equal(modern[key], native[key], key);
-  console.log('PASS WebView fetch cancellation, missing fetch, partial WebKit and native implementations');
+  await checkRequestSemantics();
+  // Simulate a partial host which still has a genuine native Request.
+  const partial = webview({ fetch, Request });
+  const partialController = new partial.AbortController();
+  const partialRequest = new partial.Request('data:text/plain,ok', { signal: partialController.signal });
+  assert.ok(partialRequest instanceof Request);
+  assert.equal(partialRequest.signal, partialController.signal);
+  assert.equal(await (await partial.fetch(partialRequest)).text(), 'ok');
+  partialController.abort();
+  await assert.rejects(partial.fetch(partialRequest), { name: 'AbortError' });
+  assert.equal(await (await partial.fetch(partialRequest, { signal: null })).text(), 'ok');
+  console.log('PASS WebView fetch cancellation, missing fetch, partial WebKit, native implementations and RequestInit semantics');
+}
+
+async function checkRequestSemantics() {
+  class OldRequest {
+    constructor(input, init = {}) {
+      this.url = input instanceof OldRequest ? input.url : input;
+      this.method = init.method || 'GET';
+    }
+    clone() { return new OldRequest(this, { method: this.method }); }
+  }
+  const requests = [];
+  const host = webview({
+    Request: OldRequest,
+    fetch(input, init) {
+      assert.equal(init.signal, undefined);
+      return new Promise((resolve, reject) => requests.push({ input, init, resolve, reject }));
+    },
+  });
+  const first = new host.AbortController();
+  const override = new host.AbortController();
+  const init = Object.freeze({ signal: first.signal, method: 'POST' });
+  const request = new host.Request('/req', init);
+  assert.equal(request.signal, first.signal);
+  assert.equal(request.method, 'POST');
+  assert.equal(request.clone().signal, first.signal);
+  assert.equal(new host.Request(request).signal, first.signal);
+  assert.equal(new host.Request(request, { signal: override.signal }).signal, override.signal);
+  const pending = [
+    host.fetch('/first', init),
+    host.fetch('/second', init),
+    host.fetch(request),
+    host.fetch(request.clone()),
+  ];
+  const overriding = host.fetch(request, Object.freeze({ signal: override.signal }));
+  const fromPlainRequest = host.fetch(new host.Request('/plain'), { signal: override.signal });
+  const cleared = host.fetch(request, { signal: null });
+  const checks = pending.map(promise => assert.rejects(promise, { name: 'AbortError' }));
+  first.abort();
+  await Promise.all(checks);
+  assert.equal(override.signal.aborted, false);
+  const overrideChecks = [overriding, fromPlainRequest].map(promise => assert.rejects(promise, { name: 'AbortError' }));
+  override.abort();
+  await Promise.all(overrideChecks);
+  requests[6].resolve('explicit null completes');
+  assert.equal(await cleared, 'explicit null completes');
+  assert.equal(init.signal, first.signal);
+  assert.equal(init.method, 'POST');
+  assert.equal(requests[0].init.method, 'POST');
+  const completed = new host.AbortController();
+  const signal = completed.signal;
+  const success = host.fetch('/success', { signal });
+  requests[7].resolve('success');
+  assert.equal(await success, 'success');
+  assert.equal(signal.listeners.abort.length, 0);
+  const failure = host.fetch('/failure', { signal });
+  requests[8].reject(new Error('network'));
+  await assert.rejects(failure, /network/);
+  assert.equal(signal.listeners.abort.length, 0);
+  await assert.rejects(host.fetch('/cancelled', init), { name: 'AbortError' });
+  assert.equal(requests.length, 9);
 }
 
 // A broken cancellation wrapper can otherwise leave an unresolved Promise at exit.
