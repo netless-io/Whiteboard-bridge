@@ -69,7 +69,7 @@ async function slideRecoveryDuringJoin() {
         appResult: { slide: () => ({ slideId: 'slide' }), async recoverSlideSync() { restoreCalls++; } },
     };
     const sdk = load(`${setupSource}\nexports.setup = setupScopedSlide; exports.join = ${joinSource};`, {
-        ...life, ...setupState, room: undefined, window: win, cursorAdapter: undefined, WindowManager: {},
+        ...life, ...setupState, scopedCall: adapter.scopedCall, room: undefined, window: win, cursorAdapter: undefined, WindowManager: {},
         nativeConfig: { useMultiViews: true, enableSyncedStore: true },
         sdk: { async joinRoom() { return { useMultiViews: true, state: {}, phase: 'connected', async disconnect() { this.phase = 'disconnected'; } }; } },
         splitNativeConfiguration: input => ({ defaults: {}, explicit: input }), resolveNativeConfiguration: input => input,

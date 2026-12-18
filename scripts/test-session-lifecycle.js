@@ -368,7 +368,7 @@ ${registration}`, {
     compilerOptions: {target: ts.ScriptTarget.ES2019},
   }).outputText;
   vm.runInNewContext(code, {
-    ...setupState.exports,
+    ...setupState.exports, scopedCall: adapter.scopedCall,
     WindowManager: {register(value) { registered = value; }},
     slideKind: 'Slide', slideAppOptions: {enableSharedMediaVolume: true}, slideUrlInterrupter: undefined,
     addHooksSlide: undefined, SlideApp: slideApp, sdkCallbackHandler, lifecycle: owner, inScope: moduleObject.exports.inScope,
