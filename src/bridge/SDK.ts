@@ -2,7 +2,8 @@ import { currentScope, documentId, failure, inScope, lifecycle, Task } from "./L
 import { withDynamicConfigDefaults, splitNativeConfiguration, resolveNativeConfiguration } from "./DynamicConfigParameters";
 import { hookCreateElement } from '../utils/ImgError';
 import {CursorTool} from "@netless/cursor-tool";
-import { registerAsyn } from '.';
+import { registerAsyn, scopedCall } from '.';
+import { isSlideRenderPage, registerSlideWindow } from './SlideRenderCallbacks';
 import { NativeSDKConfig, NativeJoinRoomParams, NativeReplayParams, AppRegisterParams } from "@netless/whiteboard-bridge-types";
 import type { DynamicConfigOptions } from "white-web-sdk";
 import {WhiteWebSdk, Room, Player, createPlugins, PlayerPhase, setAsyncModuleLoadMode, AsyncModuleLoadMode} from "white-web-sdk";
@@ -11,6 +12,7 @@ import {audioPlugin} from "@netless/white-audio-plugin";
 import {videoPlugin2} from "@netless/white-video-plugin2";
 import {audioPlugin2} from "@netless/white-audio-plugin2";
 import {videoJsPlugin} from "@netless/video-js-plugin";
+import type { AppOptions as SlideAppOptions } from "@netless/app-slide";
 import SlideApp, { addHooks as addHooksSlide, Slide, usePlugin } from "@netless/app-slide";
 import { EffectPlugin, MixingPlugin } from '@netless/slide-rtc-plugin';
 import { MountParams, WindowManager } from "@netless/window-manager";
@@ -251,11 +253,32 @@ function setupScopedSlide(context: Parameters<typeof SlideApp.setup>[0]) {
         const app = context.getAppProxy();
         const isCurrentSetup = observeSlideSetup(app, context);
         const getAppOptions = context.getAppOptions.bind(context);
+        const isCurrent = () => !task.cancelled && lifecycle.accepts(scope) &&
+            !app.isDestroyed && app.appContext === context && isCurrentSetup();
+        const send = scopedCall(scope);
         const onResourceMaxRetries = (url: string, error: Error, info?: SlideResourceRetryInfo) => {
-            if (task.cancelled || !lifecycle.accepts(scope) || app.isDestroyed || app.appContext !== context || !isCurrentSetup()) return;
+            if (!isCurrent()) return;
             inScope(scope, () => sdkCallbackHandler.onSlideResourceMaxRetries(url, error, info));
         };
-        context.getAppOptions = () => ({ ...getAppOptions(), onResourceMaxRetries });
+        const forwardRender = (method: "sdk.slideRenderStart" | "sdk.slideRenderEnd") => (pageIndex: number) => {
+            if (isCurrent() && isSlideRenderPage(pageIndex)) send(method, { appId: context.appId, pageIndex });
+        };
+        const callbackOptions: Pick<SlideAppOptions, "onRenderStart" | "onRenderEnd" | "registerSlideInstance"> = {
+            onRenderStart: forwardRender("sdk.slideRenderStart"),
+            onRenderEnd: forwardRender("sdk.slideRenderEnd"),
+            registerSlideInstance: (slideId) => {
+                if (!isCurrent()) return () => {};
+                const unregister = registerSlideWindow(slideId, {
+                    appId: context.appId,
+                    isCurrent,
+                    sendError: message => send("sdk.postMessage", message),
+                });
+                // An abandoned lazy setup may never return a controller for teardown.
+                void app.waitForSetup().catch(unregister);
+                return unregister;
+            },
+        };
+        context.getAppOptions = () => ({ ...getAppOptions(), onResourceMaxRetries, ...callbackOptions });
     }
     return SlideApp.setup(context);
 }

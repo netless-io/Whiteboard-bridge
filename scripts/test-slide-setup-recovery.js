@@ -84,7 +84,8 @@ function environment() {
     const lifecycle = { state: 'active', task: { scope, object: displayer }, accepts: s => s === scope };
     let currentSetup;
     const handlers = load(`${sdkSetup}\n${roomSource}\nexports.setup = setupScopedSlide; exports.recover = recoverSlideSyncRequest;`, {
-        ...setupState, lifecycle, window: { manager: { queryOne: id => id === app.id ? app : undefined } },
+        ...setupState, lifecycle, scopedCall: () => method => notifications.push(method),
+        isSlideRenderPage: pageIndex => pageIndex > 0, window: { manager: { queryOne: id => id === app.id ? app : undefined } },
         inScope: (_scope, callback) => callback(), logger() {},
         failure: (code, message) => JSON.stringify({ __error: { code, message } }),
         SlideApp: { setup: () => currentSetup.promise },
@@ -103,7 +104,8 @@ function environment() {
         const notify = () => callback('slide-1.json', Error('resource unavailable'), {
             appId: app.id, slideId: 'instance', pageIndex: 1, isPreload: false,
         });
-        return { context, setup, finished, notify };
+        const { onRenderEnd } = context.getAppOptions();
+        return { context, setup, finished, notify, onRenderEnd };
     }
     const appResult = () => ({ slide: () => ({ slideId: 'instance' }), recoverSlideSync: async () => { restores++; } });
     const recover = () => new Promise(resolve => handlers.recover(app.id, 'instance', result => resolve(JSON.parse(result))));
@@ -123,6 +125,7 @@ async function main() {
         assert.equal(await e.app.waitForSetup().then(() => null, error => error.name), 'AppSetupTimeoutError');
         assert.equal(e.app.isDestroyed, false, 'WindowManager retains the window after timeout');
         assert.equal((await e.recover()).__error.code, 'SLIDE_SYNC_RECOVERY_INSTANCE_INVALIDATED', 'an earlier dialog must get a terminal result');
+        attempt.onRenderEnd(1);
         attempt.notify();
         assert.equal(e.notifications.length, 1, 'late retry exhaustion must not offer recovery for an abandoned setup');
         attempt.setup.resolve(e.appResult());
@@ -132,6 +135,7 @@ async function main() {
         assert.equal((await e.recover()).__error.code, 'SLIDE_SYNC_RECOVERY_INSTANCE_INVALIDATED');
 
         const replacement = e.start(attempt.context);
+        attempt.onRenderEnd(1);
         attempt.notify();
         assert.equal(e.notifications.length, 1, 'a replaced attempt cannot use the new setup even when AppContext is reused');
         replacement.notify();
@@ -151,6 +155,8 @@ async function main() {
         await attempt.finished;
         attempt.notify();
         assert.equal(e.notifications.length, 1, 'successful setup continues reporting later resource failures');
+        attempt.onRenderEnd(1);
+        assert.equal(e.notifications[1], 'sdk.slideRenderEnd');
         assert.equal(JSON.stringify(await e.recover()), '{}');
         assert.equal(e.counts().restores, 1);
         assert.equal(e.counts().timers, 0);
