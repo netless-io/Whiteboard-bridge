@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import {Displayer, Room, Player, SceneState} from "white-web-sdk";
 import { sdkCallbackHandler } from "../bridge/SDK";
+import { forwardSlideError } from "../bridge/SlideRenderCallbacks";
 
 interface BridgeLogHookOptions {
     excludedFunNames?: string[];
@@ -86,6 +87,11 @@ export function createPageState(sceneState: SceneState) {
 
 export function postCustomMessage(e: {data: any}) {
     const data = e.data;
+    if (!data) return;
+    if (data.type === "@slide/_error_" && data.customMessage) {
+        forwardSlideError(data, sdkCallbackHandler.onPostMessage);
+        return;
+    }
     // 目前在 Android 端，默认所有的发送事件是 JSON 格式的，这里的字符串都需要能序列换成 JSONObject
     if (data.name === "pptImageLoadError") {
         sdkCallbackHandler.onPostMessage(JSON.stringify(data))

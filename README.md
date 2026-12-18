@@ -35,9 +35,15 @@ Native 入房计时从公开 Native `joinRoom()` 入口开始，调用后发生�
 
 `src/bridge/SlideAppOptions.ts` owns the complete JSON-only contract (34 keys). SDK setup validates types, optional values, nested fixedFrameSize and the new numeric ranges before installing plugins. Native callback functions use the existing listener/RTC/PCM channels. SDK setup rejects function keys in `slideAppOptions`. RTC handlers live for the SDK. The iOS, Android and Harmony transports add `__whiteScope` on Native-to-Bridge Room notifications, and Bridge validates the document and Room generation of each scoped notification.
 
-Bridge pins `@netless/app-slide` to `0.2.112`. The Native Slide options accepted at runtime are defined in `src/bridge/SlideAppOptions.ts`. The published `@netless/whiteboard-bridge-types@0.1.13` declares `debug` and `showRenderError`. An unknown key or invalid value fails SDK initialization and is returned through the scoped setup callback.
+Bridge pins `@netless/app-slide` to `0.2.113`. The Native Slide options accepted at runtime are defined in `src/bridge/SlideAppOptions.ts`. The published `@netless/whiteboard-bridge-types@0.1.13` declares `debug` and `showRenderError`. An unknown key or invalid value fails SDK initialization and is returned through the scoped setup callback.
 
 Run `yarn test:slide-app-options`, `yarn test:slide-performance-defaults` and `yarn test:session-lifecycle` to check these contracts.
+
+### Local Slide rendering
+
+Bridge forwards `sdk.slideRenderStart` and `sdk.slideRenderEnd` during room join and while active. The scoped value is `{ appId, pageIndex }`. `appId` identifies the Slide window and `pageIndex` starts at 1. Register the native listener before joining to see the first render. A failed render may produce an error without an end event.
+
+The existing `@slide/_error_` message includes `appId` when its `slideId` is registered to a current window. Keep handling messages without a window ID. Run `yarn test:slide-render-callbacks` and `yarn test:slide-setup-recovery` to check routing and setup lifetime.
 
 ### Native Slide recovery
 
