@@ -9,7 +9,7 @@ vm.runInNewContext(source, {exports: moduleObject.exports, module: moduleObject,
   setTimeout(fn, delay) { const timer = {fn, at: now + delay}; timers.push(timer); return timer; },
   clearTimeout(timer) { timers = timers.filter(t => t !== timer); }
 });
-const {Lifecycle, documentId, sameScope} = moduleObject.exports;
+const {Lifecycle, documentId, sameScope, leaveFailure} = moduleObject.exports;
 const flush = async () => { for (let i = 0; i < 15; i++) await Promise.resolve(); };
 const advance = async ms => { now += ms; const due = timers.filter(t => t.at <= now); timers = timers.filter(t => t.at > now); due.forEach(t => t.fn()); await flush(); };
 const scope = generation => ({documentId, generation});
@@ -226,13 +226,42 @@ test('replacement retires a failed close, logs once to Room logger and fences la
   owner.onLeaveFailure=(_scope,message)=>nativeLogs.push(message);
   task.object.disconnect=async()=>{throw Error('synthetic disconnect failure');};
   await assert.rejects(owner.leave(scope(1)),/synthetic disconnect failure/);
-  assert.equal(owner.state,'blocked');
+  assert.equal(owner.state,'active');
   owner.continueAfterLeaveFailure(scope(1),'synthetic disconnect failure');
   assert.equal(logs.length,1); assert.match(logs[0],/synthetic disconnect failure/); assert.equal(nativeLogs.length,1);
   const fresh=owner.begin('room',scope(2),()=>{});owner.activate(fresh,'{}');fresh.settle();
   owner.phase(task,'error');await owner.finish(task,Error('late failure'));
   owner.continueAfterLeaveFailure(scope(1),'stale recovery');
   assert.equal(owner.state,'active');assert.strictEqual(owner.task,fresh);
+});
+test('a rejected leave keeps a connected Room and its resources available for retry', async () => {
+  const {owner, task} = active();
+  const disconnect = task.object.disconnect;
+  let attempts = 0, disposals = 0, failures = 0;
+  task.disposers.push(() => disposals++);
+  owner.onLeaveFailure = () => failures++;
+  task.object.disconnect = async function () {
+    if (++attempts === 1) throw new Error('queue drain timed out');
+    await disconnect.call(this);
+  };
+  const failed = owner.leave(scope(1));
+  assert.strictEqual(owner.leave(scope(1)), failed);
+  await assert.rejects(failed, error => {
+    assert.deepEqual(JSON.parse(leaveFailure(error)).__error, {
+      code: 'LeaveRetryable', message: 'queue drain timed out',
+    });
+    return true;
+  });
+  assert.equal(owner.state, 'active');
+  assert.equal(owner.accepts(scope(1)), true);
+  assert.equal(task.cancelled, false);
+  assert.equal(disposals, 0);
+  assert.equal(failures, 1);
+
+  await owner.leave(scope(1));
+  assert.equal(attempts, 2);
+  assert.equal(disposals, 1);
+  assert.equal(owner.state, 'idle');
 });
 test('replacement continues after timeout and cleans late Room exactly once',async()=>{
   const owner=new Lifecycle(),task=owner.begin('room',scope(1),()=>{});

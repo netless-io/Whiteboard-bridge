@@ -22,6 +22,12 @@ export function sameScope(a?: Scope, b?: Scope): boolean {
 export function failure(code: string, message = code): string {
     return JSON.stringify({ __error: { code, message } });
 }
+class RetryableLeaveError extends Error {
+    readonly name = "LeaveRetryable";
+}
+export function leaveFailure(error: Error): string {
+    return failure(error.name === "LeaveRetryable" ? error.name : error.message, error.message);
+}
 let executingScope: Scope | undefined;
 export function currentScope(): Scope | undefined { return executingScope; }
 export function inScope<T>(scope: Scope | undefined, fn: () => T): T {
@@ -153,6 +159,9 @@ export class Lifecycle {
             return Promise.reject(new Error("StaleScope"));
         }
         if (task.closeResult) return task.closeResult;
+        const wasActive = this.state === "active";
+        let keepRoomForRetry = false;
+        if (wasActive) task.closeFailureReported = false;
         task.cancelled = true; this.setState(task, "closing");
         this.complete(task, failure("Cancelled"));
         // Defer execution until close is stored, so synchronous phase callbacks see the same close work.
@@ -171,7 +180,13 @@ export class Lifecycle {
             const acquiredRoom = task.kind === "room" ? task.object : undefined;
             if (acquiredRoom) {
                 try { await this.disconnectRoom(task); }
-                catch (error) { firstError = error; }
+                catch (error) {
+                    if (wasActive && !task.abandoned && !task.unstable && acquiredRoom.phase === "connected") {
+                        keepRoomForRetry = true;
+                        throw error;
+                    }
+                    firstError = error;
+                }
             }
             await task.settled;
             if (!task.object) {
@@ -195,7 +210,20 @@ export class Lifecycle {
             // A late acquired Room may be closed normally after a cancelled create.
             if (task.unstable) throw new Error("CloseUnconfirmed");
             this.setState(task, "idle");
-        }).catch(error => { this.reportLeaveFailure(task, error); this.setState(task, "blocked"); throw error; });
+        }).catch(error => {
+            this.reportLeaveFailure(task, error);
+            if (keepRoomForRetry && !task.abandoned) {
+                task.cancelled = false;
+                task.transportCleanupStarted = false;
+                task.close = undefined;
+                task.closeResult = undefined;
+                this.setState(task, "active");
+                throw new RetryableLeaveError(error.message || String(error));
+            } else {
+                this.setState(task, "blocked");
+            }
+            throw error;
+        });
         task.closeResult = new Promise<void>((resolve, reject) => {
             const timer = setTimeout(() => { const error = new Error("LeaveTimeout"); this.reportLeaveFailure(task, error); this.setState(task, "blocked"); reject(error); }, 20000);
             task.close!.then(() => { clearTimeout(timer); resolve(); }, error => { clearTimeout(timer); reject(error); });

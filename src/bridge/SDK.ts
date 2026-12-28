@@ -1,4 +1,4 @@
-import { currentScope, documentId, failure, inScope, lifecycle, Task } from "./Lifecycle";
+import { currentScope, documentId, failure, inScope, leaveFailure, lifecycle, Task } from "./Lifecycle";
 import { withDynamicConfigDefaults, splitNativeConfiguration, resolveNativeConfiguration } from "./DynamicConfigParameters";
 import { hookCreateElement } from '../utils/ImgError';
 import {CursorTool} from "@netless/cursor-tool";
@@ -612,7 +612,7 @@ class SDKBridge {
 
     leaveRoom = (callback: any) => {
         lifecycle.leave(currentScope()).then(() => callback(JSON.stringify({closed: true})),
-            error => callback(failure(error.message)));
+            error => callback(leaveFailure(error)));
     }
 
     observePreload = (config: NativeSDKConfigWithPresentation, callback: (value: string) => void) => {
