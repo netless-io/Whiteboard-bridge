@@ -130,6 +130,31 @@ test('reconnect after normal disconnect has started remains unconfirmed', async 
   };
   await assert.rejects(owner.leave(scope(1)),/CloseUnconfirmed/);assert.equal(owner.state,'blocked');
 });
+for (const recoveredBeforeRejection of [false, true]) {
+  test(`a rejected Room leave across reconnect keeps the active owner (already recovered=${recoveredBeforeRejection})`, async () => {
+    const {owner,task}=active();
+    let rejectLeave, attempts=0, disposed=0;
+    task.disposers.push(()=>disposed++);
+    task.object.disconnect=async()=>{
+      if (++attempts === 1) return new Promise((_, reject)=>{rejectLeave=reject;});
+      task.object.phase='disconnected';
+    };
+    const close=owner.leave(scope(1));
+    const rejected=assert.rejects(close,error=>JSON.parse(leaveFailure(error)).__error.code==='LeaveRetryable');
+    await flush();
+    task.object.phase='reconnecting';owner.phase(task,'reconnecting');
+    if(recoveredBeforeRejection){task.object.phase='connected';owner.phase(task,'connected');}
+    rejectLeave(new Error('connection changed while draining action queue'));
+    await rejected;
+    assert.equal(owner.state,'active');assert.equal(disposed,0);
+    const retry=owner.leave(scope(1));
+    if(!recoveredBeforeRejection){
+      await flush();assert.equal(attempts,1);
+      task.object.phase='connected';owner.phase(task,'connected');
+    }
+    await retry;assert.equal(attempts,2);assert.equal(disposed,1);assert.equal(owner.state,'idle');
+  });
+}
 test('cleanup errors preserve blocked and still clean other resources', async () => {
   const {owner,task}=active();let cleaned=0;task.disposers.push(()=>{cleaned++;},()=>{throw new Error('cleanup');});
   await assert.rejects(owner.leave(scope(1)),/cleanup/);assert.equal(cleaned,1);assert.equal(owner.state,'blocked');

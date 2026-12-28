@@ -7,6 +7,18 @@ import {NativeDisplayerState} from '../bridge/Displayer';
 import { lifecycle, Task } from "../bridge/Lifecycle";
 
 type NativeRoomState = RoomState & NativeDisplayerState;
+type NoteDrainError = {
+    reason: "set-readonly" | "disconnect";
+    kind: "timeout" | "failure";
+    stage: "appliance" | "sdk";
+    failureReasons: readonly string[];
+};
+type ViewStorageDeleteError = {
+    viewId: string;
+    stage: "collector" | "sdk";
+    reason: string;
+    delivery?: "not-sent" | "unknown";
+};
 
 export class RoomCallbackHandler {
     private call: ReturnType<typeof scopedCall>;
@@ -27,7 +39,15 @@ export class RoomCallbackHandler {
 
     onActionFrameResult?: (event: ActionFrameResult) => void;
 
-    private emitQueueEvent(method: string, event: IllusionQueuePressure | ActionQueueError | ActionFrameResult, allowClosing: boolean): void {
+    onNoteDrainError = (event: NoteDrainError): void => {
+        this.emitQueueEvent("room.fireNoteDrainError", event, true);
+    };
+
+    onViewStorageDeleteError = (event: ViewStorageDeleteError): void => {
+        this.emitQueueEvent("room.fireViewStorageDeleteError", event, true);
+    };
+
+    private emitQueueEvent(method: string, event: IllusionQueuePressure | ActionQueueError | ActionFrameResult | NoteDrainError | ViewStorageDeleteError, allowClosing: boolean): void {
         const task = this.task;
         if (!task || task.abandoned || lifecycle.task !== task) return;
         const finalizing = lifecycle.state === "closing" || lifecycle.state === "blocked";

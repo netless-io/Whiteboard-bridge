@@ -10,6 +10,7 @@ export type Task = {
     close?: Promise<void>; closeResult?: Promise<void>; unstable: boolean;
     abandoned?: boolean; transportCleanupStarted?: boolean; closeFailureReported?: boolean;
     disconnecting?: boolean;
+    connectionChangedOnLeave?: boolean;
     connectionWaiter?: (phase: string) => void;
     /** Explicitly false only while preparing dependencies before calling the SDK. */
     transportStarted?: boolean;
@@ -104,7 +105,8 @@ export class Lifecycle {
         this.setState(task, "active"); this.complete(task, value);
     }
     phase(task: Task, phase: string): void {
-        if (phase === "error" || phase === "kicked" || (phase === "reconnecting" && task.disconnecting)) task.unstable = true;
+        if (phase === "error" || phase === "kicked") task.unstable = true;
+        if (phase === "reconnecting" && task.disconnecting) task.connectionChangedOnLeave = true;
         task.connectionWaiter?.(phase);
         if ((phase === "disconnected" || phase === "stopped" || phase === "error" || phase === "kicked") && !task.close && this.state === "active") this.setState(task, "blocked");
     }
@@ -160,6 +162,7 @@ export class Lifecycle {
         }
         if (task.closeResult) return task.closeResult;
         const wasActive = this.state === "active";
+        task.connectionChangedOnLeave = false;
         let keepRoomForRetry = false;
         if (wasActive) task.closeFailureReported = false;
         task.cancelled = true; this.setState(task, "closing");
@@ -181,7 +184,9 @@ export class Lifecycle {
             if (acquiredRoom) {
                 try { await this.disconnectRoom(task); }
                 catch (error) {
-                    if (wasActive && !task.abandoned && !task.unstable && acquiredRoom.phase === "connected") {
+                    const canRetry = acquiredRoom.phase === "connected" ||
+                        (acquiredRoom.phase === "reconnecting" && task.transportCleanupStarted);
+                    if (wasActive && !task.abandoned && !task.unstable && canRetry) {
                         keepRoomForRetry = true;
                         throw error;
                     }
@@ -208,7 +213,7 @@ export class Lifecycle {
             }
             if (firstError) throw firstError;
             // A late acquired Room may be closed normally after a cancelled create.
-            if (task.unstable) throw new Error("CloseUnconfirmed");
+            if (task.unstable || task.connectionChangedOnLeave) throw new Error("CloseUnconfirmed");
             this.setState(task, "idle");
         }).catch(error => {
             this.reportLeaveFailure(task, error);

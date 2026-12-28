@@ -45,6 +45,15 @@ assert.deepEqual(calls, [
 assert.equal(new CallbackHandler(lifecycle.task).onActionFrameResult, undefined);
 calls = [];
 lifecycle.state = "closing";
+const drainError = { reason: "disconnect", kind: "timeout", stage: "sdk", failureReasons: ["drain timed out"] };
+const deleteError = { viewId: "app-1", stage: "sdk", reason: "not-connected", delivery: "not-sent" };
+handler.onNoteDrainError(drainError);
+handler.onViewStorageDeleteError(deleteError);
+assert.deepEqual(calls, [
+    ["room.fireNoteDrainError", drainError],
+    ["room.fireViewStorageDeleteError", deleteError],
+]);
+calls = [];
 handler.onIllusionQueuePressure(pressure);
 handler.onIllusionQueuePressure({ ...pressure, status: "recovered", length: 100 });
 handler.onActionFrameResult({ ...result, status: "acked", delivery: "acked" });
@@ -62,6 +71,8 @@ lifecycle.task = { scope: { ...scope, generation: 2 } };
 lifecycle.state = "active";
 handler.onActionQueueError(queueError);
 handler.onActionFrameResult(result);
+handler.onNoteDrainError(drainError);
+handler.onViewStorageDeleteError(deleteError);
 assert.deepEqual(calls, []);
 const RoomBridge = load("src/bridge/Room.ts", "RoomAsyncBridge", { scopedCall: () => () => {} });
 const replies = [];
