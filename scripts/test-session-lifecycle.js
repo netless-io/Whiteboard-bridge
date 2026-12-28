@@ -275,9 +275,9 @@ test('replacement retires a failed close, logs once to Room logger and fences la
   const {owner,task}=active(); const logs=[],nativeLogs=[];
   task.object.logger={error:message=>logs.push(message)};
   owner.onLeaveFailure=(_scope,message)=>nativeLogs.push(message);
-  task.object.disconnect=async()=>{throw Error('synthetic disconnect failure');};
+  task.object.disconnect=async()=>{task.object.phase='disconnected';throw Error('synthetic disconnect failure');};
   await assert.rejects(owner.leave(scope(1)),/synthetic disconnect failure/);
-  assert.equal(owner.state,'active');
+  assert.equal(owner.state,'blocked');
   owner.continueAfterLeaveFailure(scope(1),'synthetic disconnect failure');
   assert.equal(logs.length,1); assert.match(logs[0],/synthetic disconnect failure/); assert.equal(nativeLogs.length,1);
   const fresh=owner.begin('room',scope(2),()=>{});owner.activate(fresh,'{}');fresh.settle();
@@ -325,23 +325,37 @@ test('replacement continues after timeout and cleans late Room exactly once',asy
   await owner.finish(task,Error('Cancelled'));await flush();
   assert.equal(disconnects,1);assert.equal(disposals,1);assert.equal(owner.state,'active');assert.strictEqual(owner.task,fresh);
 });
-test('pending old disconnect cannot block replacement after Native deadline or later poison it',async()=>{
+test('a Native deadline cannot retire the active Room while SDK disconnect is pending',async()=>{
   for(const rejectLate of [false,true]) {
     const {owner,task}=active();let finish,disconnects=0;
-    task.object.disconnect=()=>{disconnects++;return new Promise((resolve,reject)=>finish=()=>rejectLate?reject(Error('late close')):resolve());};
-    const closed=owner.leave(scope(1));const rejected=assert.rejects(closed,/late close|CloseUnconfirmed/);await flush();
-    await advance(20001);assert.equal(owner.state,'closing');owner.continueAfterLeaveFailure(scope(1),'LeaveTimeout');
-    const fresh=owner.begin('room',scope(2),()=>{});owner.activate(fresh,'{}');fresh.settle();finish();await flush();
-    await rejected;
-    assert.equal(disconnects,1);assert.equal(owner.state,'active');assert.strictEqual(owner.task,fresh);
+    let disposed=0;task.disposers.push(()=>disposed++);
+    task.object.disconnect=()=>{disconnects++;return new Promise((resolve,reject)=>finish=()=>{
+      if(rejectLate) reject(Error('late close'));
+      else {task.object.phase='disconnected';resolve();}
+    });};
+    const closed=owner.leave(scope(1));await flush();
+    const outcome=rejectLate?assert.rejects(closed,/late close/):closed;
+    await advance(20001);owner.continueAfterLeaveFailure(scope(1),'LeavePending');
+    assert.throws(()=>owner.begin('room',scope(2),()=>{}),/Busy/);
+    assert.equal(owner.state,'closing');assert.strictEqual(owner.task,task);assert.equal(disposed,0);
+    finish();await outcome;
+    assert.equal(disconnects,1);
+    assert.equal(owner.state,rejectLate?'active':'idle');
+    assert.equal(disposed,rejectLate?0:1);
+    if(rejectLate){
+      owner.continueAfterLeaveFailure(scope(1),'LeaveRetryable');
+      assert.throws(()=>owner.begin('room',scope(2),()=>{}),/AlreadyJoined/);
+      assert.strictEqual(owner.task,task);
+    }
   }
 });
-test('logger exceptions and reconnect wait do not prevent fallback cleanup or fresh creation',async()=>{
+test('logger exceptions do not prevent a retryable reconnect wait from settling',async()=>{
   const {owner,task,closes}=active();task.object.phase='reconnecting';
   task.object.logger={error(){throw Error('logger failed');}};owner.onLeaveFailure=()=>{throw Error('callback failed');};
-  const closed=owner.leave(scope(1));const rejected=assert.rejects(closed,/CloseUnconfirmed/);await flush();
-  owner.continueAfterLeaveFailure(scope(1),'native timeout');await rejected;
-  assert.equal(closes(),1);owner.begin('room',scope(2),()=>{});assert.equal(owner.state,'joining');
+  const closed=owner.leave(scope(1));const rejected=assert.rejects(closed,/LeaveTimeout/);await flush();
+  owner.continueAfterLeaveFailure(scope(1),'native timeout');
+  await advance(20001);await rejected;
+  assert.equal(closes(),0);assert.equal(owner.state,'active');
 });
 test('healthy pending leave still serializes and new join errors remain observable',async()=>{
   const {owner,task}=active();let finish;

@@ -8,6 +8,7 @@ export type Task = {
     reply: (value: any) => void; disposers: Array<() => void | Promise<void>>;
     initializations: Promise<void>[];
     close?: Promise<void>; closeResult?: Promise<void>; unstable: boolean;
+    closingActiveRoom?: boolean;
     abandoned?: boolean; transportCleanupStarted?: boolean; closeFailureReported?: boolean;
     closeDeadlineReported?: boolean;
     disconnecting?: boolean;
@@ -68,10 +69,12 @@ export class Lifecycle {
             catch (error) { this.reportLeaveFailure(task, error); }
         }
     }
-    /** Native replacement policy: report a failed leave, retire its scope and keep joining. */
+    /** An unconfirmed failed setup can be retired. An active or draining Room remains owned. */
     continueAfterLeaveFailure(scope: Scope | undefined, message: string): void {
         const task = this.task;
         if (!task || !sameScope(scope, task.scope)) return;
+        if (task.kind === "room" && (this.state === "active" ||
+            (this.state === "closing" && task.closingActiveRoom))) return;
         this.reportLeaveFailure(task, new Error(message));
         task.abandoned = true; task.cancelled = true; clearTimeout(task.timer);
         this.complete(task, failure("Cancelled"));
@@ -165,6 +168,7 @@ export class Lifecycle {
         }
         if (task.closeResult) return task.closeResult;
         const wasActive = this.state === "active";
+        task.closingActiveRoom = wasActive && task.kind === "room";
         task.connectionChangedOnLeave = false;
         let keepRoomForRetry = false;
         if (wasActive) {
