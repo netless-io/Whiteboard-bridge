@@ -9,6 +9,7 @@ export type Task = {
     initializations: Promise<void>[];
     close?: Promise<void>; closeResult?: Promise<void>; unstable: boolean;
     abandoned?: boolean; transportCleanupStarted?: boolean; closeFailureReported?: boolean;
+    closeDeadlineReported?: boolean;
     disconnecting?: boolean;
     connectionChangedOnLeave?: boolean;
     connectionWaiter?: (phase: string) => void;
@@ -44,11 +45,12 @@ export class Lifecycle {
     private setState(task: Task, state: State): void {
         if (this.task === task && (!task.abandoned || state === "idle")) { this.state = state; this.onState(task.scope, state); }
     }
-    private reportLeaveFailure(task: Task, error: Error): void {
-        if (task.closeFailureReported) return;
-        task.closeFailureReported = true;
+    private reportLeaveFailure(task: Task, error: Error, pending = false): void {
         const message = `[Bridge] Previous room leave failed: ${error.message || error}`;
         const code = error.name === "LeaveRetryable" ? error.name : error.message === "LeaveTimeout" ? "LeaveTimeout" : "LeaveFailed";
+        if (task.closeFailureReported || (task.closeDeadlineReported && code === "LeaveTimeout")) return;
+        if (pending) task.closeDeadlineReported = true;
+        else task.closeFailureReported = true;
         try { task.object?.logger?.error(message); } catch { /* Logging must not block replacement. */ }
         try { this.onLeaveFailure(task.scope, message, code); } catch { /* Native logging is also best effort. */ }
     }
@@ -165,7 +167,10 @@ export class Lifecycle {
         const wasActive = this.state === "active";
         task.connectionChangedOnLeave = false;
         let keepRoomForRetry = false;
-        if (wasActive) task.closeFailureReported = false;
+        if (wasActive) {
+            task.closeFailureReported = false;
+            task.closeDeadlineReported = false;
+        }
         task.cancelled = true; this.setState(task, "closing");
         this.complete(task, failure("Cancelled"));
         // Defer execution until close is stored, so synchronous phase callbacks see the same close work.
@@ -241,7 +246,7 @@ export class Lifecycle {
                     // only its result can settle the Room's actual state.
                     if (task.connectionWaiter) return;
                     if (task.disconnecting) {
-                        this.reportLeaveFailure(task, error);
+                        this.reportLeaveFailure(task, error, true);
                         return;
                     }
                 }

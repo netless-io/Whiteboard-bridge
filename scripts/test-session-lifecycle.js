@@ -139,6 +139,7 @@ test('deadline reports an in-flight SDK leave without settling its Room state', 
   assert.strictEqual(owner.leave(scope(1)),leave);assert.equal(attempts,1);
   rejectSdk(new Error('late SDK rejection'));await rejected;
   assert.equal(owner.state,'active');assert.equal(disposed,0);
+  assert.deepEqual(errors,['LeaveTimeout','LeaveRetryable']);
   await owner.leave(scope(1));assert.equal(attempts,2);assert.equal(disposed,1);
 });
 test('terminal phase during recovery wait cannot admit another Room', async () => {
