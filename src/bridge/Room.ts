@@ -1,4 +1,4 @@
-import { lifecycle, currentScope, failure } from "./Lifecycle";
+import { lifecycle, currentScope, failure, leaveFailure } from "./Lifecycle";
 import { scopedCall } from ".";
 import { AppResult, Attributes as SlideAttributes } from "@netless/app-slide";
 import { TeleBoxColorScheme } from '@netless/telebox-insider';
@@ -568,7 +568,7 @@ export class RoomAsyncBridge {
 
     disconnect = (responseCallback: any) => {
         lifecycle.leave(currentScope()).then(() => responseCallback(JSON.stringify({closed: true})),
-            error => responseCallback(failure(error.message)));
+            error => responseCallback(leaveFailure(error)));
     }
 
     zoomChange = (scale: number) => {

@@ -8,8 +8,11 @@ export type Task = {
     reply: (value: any) => void; disposers: Array<() => void | Promise<void>>;
     initializations: Promise<void>[];
     close?: Promise<void>; closeResult?: Promise<void>; unstable: boolean;
+    closingActiveRoom?: boolean;
     abandoned?: boolean; transportCleanupStarted?: boolean; closeFailureReported?: boolean;
+    closeDeadlineReported?: boolean;
     disconnecting?: boolean;
+    connectionChangedOnLeave?: boolean;
     connectionWaiter?: (phase: string) => void;
     /** Explicitly false only while preparing dependencies before calling the SDK. */
     transportStarted?: boolean;
@@ -22,6 +25,12 @@ export function sameScope(a?: Scope, b?: Scope): boolean {
 export function failure(code: string, message = code): string {
     return JSON.stringify({ __error: { code, message } });
 }
+class RetryableLeaveError extends Error {
+    readonly name = "LeaveRetryable";
+}
+export function leaveFailure(error: Error): string {
+    return failure(error.name === "LeaveRetryable" ? error.name : error.message, error.message);
+}
 let executingScope: Scope | undefined;
 export function currentScope(): Scope | undefined { return executingScope; }
 export function inScope<T>(scope: Scope | undefined, fn: () => T): T {
@@ -33,16 +42,18 @@ export class Lifecycle {
     task?: Task;
     private boundary = 0;
     onState: (scope: Scope, state: State) => void = () => {};
-    onLeaveFailure: (scope: Scope, message: string) => void = () => {};
+    onLeaveFailure: (scope: Scope, message: string, code: string) => void = () => {};
     private setState(task: Task, state: State): void {
         if (this.task === task && (!task.abandoned || state === "idle")) { this.state = state; this.onState(task.scope, state); }
     }
-    private reportLeaveFailure(task: Task, error: Error): void {
-        if (task.closeFailureReported) return;
-        task.closeFailureReported = true;
-        const message = `[Bridge] Previous room leave failed: ${error.message || error}; replacement may continue without confirmed closure`;
+    private reportLeaveFailure(task: Task, error: Error, pending = false): void {
+        const message = `[Bridge] Previous room leave failed: ${error.message || error}`;
+        const code = error.name === "LeaveRetryable" ? error.name : error.message === "LeaveTimeout" ? "LeaveTimeout" : "LeaveFailed";
+        if (task.closeFailureReported || (task.closeDeadlineReported && code === "LeaveTimeout")) return;
+        if (pending) task.closeDeadlineReported = true;
+        else task.closeFailureReported = true;
         try { task.object?.logger?.error(message); } catch { /* Logging must not block replacement. */ }
-        try { this.onLeaveFailure(task.scope, message); } catch { /* Native logging is also best effort. */ }
+        try { this.onLeaveFailure(task.scope, message, code); } catch { /* Native logging is also best effort. */ }
     }
     private cleanupAbandoned(task: Task): void {
         if (task.object && !task.transportCleanupStarted) {
@@ -58,10 +69,12 @@ export class Lifecycle {
             catch (error) { this.reportLeaveFailure(task, error); }
         }
     }
-    /** Native replacement policy: report a failed leave, retire its scope and keep joining. */
+    /** An unconfirmed failed setup can be retired. An active or draining Room remains owned. */
     continueAfterLeaveFailure(scope: Scope | undefined, message: string): void {
         const task = this.task;
         if (!task || !sameScope(scope, task.scope)) return;
+        if (task.kind === "room" && (this.state === "active" ||
+            (this.state === "closing" && task.closingActiveRoom))) return;
         this.reportLeaveFailure(task, new Error(message));
         task.abandoned = true; task.cancelled = true; clearTimeout(task.timer);
         this.complete(task, failure("Cancelled"));
@@ -98,7 +111,8 @@ export class Lifecycle {
         this.setState(task, "active"); this.complete(task, value);
     }
     phase(task: Task, phase: string): void {
-        if (phase === "error" || phase === "kicked" || (phase === "reconnecting" && task.disconnecting)) task.unstable = true;
+        if (phase === "error" || phase === "kicked") task.unstable = true;
+        if (phase === "reconnecting" && task.disconnecting) task.connectionChangedOnLeave = true;
         task.connectionWaiter?.(phase);
         if ((phase === "disconnected" || phase === "stopped" || phase === "error" || phase === "kicked") && !task.close && this.state === "active") this.setState(task, "blocked");
     }
@@ -153,6 +167,14 @@ export class Lifecycle {
             return Promise.reject(new Error("StaleScope"));
         }
         if (task.closeResult) return task.closeResult;
+        const wasActive = this.state === "active";
+        task.closingActiveRoom = wasActive && task.kind === "room";
+        task.connectionChangedOnLeave = false;
+        let keepRoomForRetry = false;
+        if (wasActive) {
+            task.closeFailureReported = false;
+            task.closeDeadlineReported = false;
+        }
         task.cancelled = true; this.setState(task, "closing");
         this.complete(task, failure("Cancelled"));
         // Defer execution until close is stored, so synchronous phase callbacks see the same close work.
@@ -171,7 +193,14 @@ export class Lifecycle {
             const acquiredRoom = task.kind === "room" ? task.object : undefined;
             if (acquiredRoom) {
                 try { await this.disconnectRoom(task); }
-                catch (error) { firstError = error; }
+                catch (error) {
+                    const canRetry = acquiredRoom.phase === "connected" || acquiredRoom.phase === "reconnecting";
+                    if (wasActive && !task.abandoned && !task.unstable && canRetry) {
+                        keepRoomForRetry = true;
+                        throw error;
+                    }
+                    firstError = error;
+                }
             }
             await task.settled;
             if (!task.object) {
@@ -193,11 +222,42 @@ export class Lifecycle {
             }
             if (firstError) throw firstError;
             // A late acquired Room may be closed normally after a cancelled create.
-            if (task.unstable) throw new Error("CloseUnconfirmed");
+            if (task.unstable || task.connectionChangedOnLeave) throw new Error("CloseUnconfirmed");
             this.setState(task, "idle");
-        }).catch(error => { this.reportLeaveFailure(task, error); this.setState(task, "blocked"); throw error; });
+        }).catch(error => {
+            if (keepRoomForRetry && !task.abandoned) {
+                const retryable = new RetryableLeaveError(error.message || String(error));
+                this.reportLeaveFailure(task, retryable);
+                task.cancelled = false;
+                task.transportCleanupStarted = false;
+                task.close = undefined;
+                task.closeResult = undefined;
+                this.setState(task, "active");
+                throw retryable;
+            }
+            this.reportLeaveFailure(task, error);
+            this.setState(task, "blocked");
+            throw error;
+        });
         task.closeResult = new Promise<void>((resolve, reject) => {
-            const timer = setTimeout(() => { const error = new Error("LeaveTimeout"); this.reportLeaveFailure(task, error); this.setState(task, "blocked"); reject(error); }, 20000);
+            const timer = setTimeout(() => {
+                const error = new Error("LeaveTimeout");
+                const phase = task.object?.phase;
+                if (wasActive && !task.abandoned && !task.unstable &&
+                    (phase === "connected" || phase === "reconnecting" || phase === "disconnecting")) {
+                    // The reconnect waiter can conclusively fail before a
+                    // disconnect is sent. If the SDK is already disconnecting,
+                    // only its result can settle the Room's actual state.
+                    if (task.connectionWaiter) return;
+                    if (task.disconnecting) {
+                        this.reportLeaveFailure(task, error, true);
+                        return;
+                    }
+                }
+                this.reportLeaveFailure(task, error);
+                this.setState(task, "blocked");
+                reject(error);
+            }, 20000);
             task.close!.then(() => { clearTimeout(timer); resolve(); }, error => { clearTimeout(timer); reject(error); });
         });
         return task.closeResult;

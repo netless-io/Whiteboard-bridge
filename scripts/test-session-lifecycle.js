@@ -9,7 +9,7 @@ vm.runInNewContext(source, {exports: moduleObject.exports, module: moduleObject,
   setTimeout(fn, delay) { const timer = {fn, at: now + delay}; timers.push(timer); return timer; },
   clearTimeout(timer) { timers = timers.filter(t => t !== timer); }
 });
-const {Lifecycle, documentId, sameScope} = moduleObject.exports;
+const {Lifecycle, documentId, sameScope, leaveFailure} = moduleObject.exports;
 const flush = async () => { for (let i = 0; i < 15; i++) await Promise.resolve(); };
 const advance = async ms => { now += ms; const due = timers.filter(t => t.at <= now); timers = timers.filter(t => t.at > now); due.forEach(t => t.fn()); await flush(); };
 const scope = generation => ({documentId, generation});
@@ -112,9 +112,35 @@ test('exit during automatic reconnect waits for recovery, then disconnects befor
 });
 test('waiting for automatic recovery keeps a single close and has a deadline', async () => {
   const {owner,task,closes}=active();task.object.phase='reconnecting';
-  const close=owner.leave(scope(1));const rejected=assert.rejects(close,/LeaveTimeout/);
+  let disposed=0;task.disposers.push(()=>disposed++);
+  const close=owner.leave(scope(1));const rejected=assert.rejects(close,error=>{
+    assert.deepEqual(JSON.parse(leaveFailure(error)).__error,{code:'LeaveRetryable',message:'LeaveTimeout'});
+    return true;
+  });
   assert.strictEqual(owner.leave(scope(1)),close);await flush();await advance(20001);await rejected;
-  assert.equal(closes(),0);assert.equal(owner.state,'blocked');assert.equal(task.connectionWaiter,undefined);
+  assert.equal(closes(),0);assert.equal(owner.state,'active');assert.equal(task.connectionWaiter,undefined);assert.equal(disposed,0);
+  task.object.phase='connected';owner.phase(task,'connected');await flush();assert.equal(closes(),0);
+  await owner.leave(scope(1));assert.equal(closes(),1);assert.equal(disposed,1);assert.equal(owner.state,'idle');
+});
+test('deadline reports an in-flight SDK leave without settling its Room state', async () => {
+  const {owner,task}=active();let rejectSdk, attempts=0, disposed=0;
+  const errors=[];
+  owner.onLeaveFailure=(_scope,_message,code)=>errors.push(code);
+  task.disposers.push(()=>disposed++);
+  task.object.disconnect=async()=>{
+    if (++attempts===1) return new Promise((_, reject)=>{rejectSdk=reject;});
+    task.object.phase='disconnected';
+  };
+  const leave=owner.leave(scope(1));
+  const rejected=assert.rejects(leave,error=>JSON.parse(leaveFailure(error)).__error.code==='LeaveRetryable');
+  await flush();await advance(20001);
+  assert.deepEqual(errors,['LeaveTimeout']);
+  assert.equal(owner.state,'closing');assert.equal(disposed,0);
+  assert.strictEqual(owner.leave(scope(1)),leave);assert.equal(attempts,1);
+  rejectSdk(new Error('late SDK rejection'));await rejected;
+  assert.equal(owner.state,'active');assert.equal(disposed,0);
+  assert.deepEqual(errors,['LeaveTimeout','LeaveRetryable']);
+  await owner.leave(scope(1));assert.equal(attempts,2);assert.equal(disposed,1);
 });
 test('terminal phase during recovery wait cannot admit another Room', async () => {
   for(const phase of ['disconnected','error','kicked']){
@@ -130,6 +156,31 @@ test('reconnect after normal disconnect has started remains unconfirmed', async 
   };
   await assert.rejects(owner.leave(scope(1)),/CloseUnconfirmed/);assert.equal(owner.state,'blocked');
 });
+for (const recoveredBeforeRejection of [false, true]) {
+  test(`a rejected Room leave across reconnect keeps the active owner (already recovered=${recoveredBeforeRejection})`, async () => {
+    const {owner,task}=active();
+    let rejectLeave, attempts=0, disposed=0;
+    task.disposers.push(()=>disposed++);
+    task.object.disconnect=async()=>{
+      if (++attempts === 1) return new Promise((_, reject)=>{rejectLeave=reject;});
+      task.object.phase='disconnected';
+    };
+    const close=owner.leave(scope(1));
+    const rejected=assert.rejects(close,error=>JSON.parse(leaveFailure(error)).__error.code==='LeaveRetryable');
+    await flush();
+    task.object.phase='reconnecting';owner.phase(task,'reconnecting');
+    if(recoveredBeforeRejection){task.object.phase='connected';owner.phase(task,'connected');}
+    rejectLeave(new Error('connection changed while draining action queue'));
+    await rejected;
+    assert.equal(owner.state,'active');assert.equal(disposed,0);
+    const retry=owner.leave(scope(1));
+    if(!recoveredBeforeRejection){
+      await flush();assert.equal(attempts,1);
+      task.object.phase='connected';owner.phase(task,'connected');
+    }
+    await retry;assert.equal(attempts,2);assert.equal(disposed,1);assert.equal(owner.state,'idle');
+  });
+}
 test('cleanup errors preserve blocked and still clean other resources', async () => {
   const {owner,task}=active();let cleaned=0;task.disposers.push(()=>{cleaned++;},()=>{throw new Error('cleanup');});
   await assert.rejects(owner.leave(scope(1)),/cleanup/);assert.equal(cleaned,1);assert.equal(owner.state,'blocked');
@@ -224,7 +275,7 @@ test('replacement retires a failed close, logs once to Room logger and fences la
   const {owner,task}=active(); const logs=[],nativeLogs=[];
   task.object.logger={error:message=>logs.push(message)};
   owner.onLeaveFailure=(_scope,message)=>nativeLogs.push(message);
-  task.object.disconnect=async()=>{throw Error('synthetic disconnect failure');};
+  task.object.disconnect=async()=>{task.object.phase='disconnected';throw Error('synthetic disconnect failure');};
   await assert.rejects(owner.leave(scope(1)),/synthetic disconnect failure/);
   assert.equal(owner.state,'blocked');
   owner.continueAfterLeaveFailure(scope(1),'synthetic disconnect failure');
@@ -233,6 +284,35 @@ test('replacement retires a failed close, logs once to Room logger and fences la
   owner.phase(task,'error');await owner.finish(task,Error('late failure'));
   owner.continueAfterLeaveFailure(scope(1),'stale recovery');
   assert.equal(owner.state,'active');assert.strictEqual(owner.task,fresh);
+});
+test('a rejected leave keeps a connected Room and its resources available for retry', async () => {
+  const {owner, task} = active();
+  const disconnect = task.object.disconnect;
+  let attempts = 0, disposals = 0, failures = 0;
+  task.disposers.push(() => disposals++);
+  owner.onLeaveFailure = () => failures++;
+  task.object.disconnect = async function () {
+    if (++attempts === 1) throw new Error('queue drain timed out');
+    await disconnect.call(this);
+  };
+  const failed = owner.leave(scope(1));
+  assert.strictEqual(owner.leave(scope(1)), failed);
+  await assert.rejects(failed, error => {
+    assert.deepEqual(JSON.parse(leaveFailure(error)).__error, {
+      code: 'LeaveRetryable', message: 'queue drain timed out',
+    });
+    return true;
+  });
+  assert.equal(owner.state, 'active');
+  assert.equal(owner.accepts(scope(1)), true);
+  assert.equal(task.cancelled, false);
+  assert.equal(disposals, 0);
+  assert.equal(failures, 1);
+
+  await owner.leave(scope(1));
+  assert.equal(attempts, 2);
+  assert.equal(disposals, 1);
+  assert.equal(owner.state, 'idle');
 });
 test('replacement continues after timeout and cleans late Room exactly once',async()=>{
   const owner=new Lifecycle(),task=owner.begin('room',scope(1),()=>{});
@@ -245,22 +325,37 @@ test('replacement continues after timeout and cleans late Room exactly once',asy
   await owner.finish(task,Error('Cancelled'));await flush();
   assert.equal(disconnects,1);assert.equal(disposals,1);assert.equal(owner.state,'active');assert.strictEqual(owner.task,fresh);
 });
-test('pending old disconnect cannot block replacement after Native deadline or later poison it',async()=>{
+test('a Native deadline cannot retire the active Room while SDK disconnect is pending',async()=>{
   for(const rejectLate of [false,true]) {
     const {owner,task}=active();let finish,disconnects=0;
-    task.object.disconnect=()=>{disconnects++;return new Promise((resolve,reject)=>finish=()=>rejectLate?reject(Error('late close')):resolve());};
-    const closed=owner.leave(scope(1));const rejected=assert.rejects(closed,/LeaveTimeout/);await flush();
-    await advance(20001);await rejected;owner.continueAfterLeaveFailure(scope(1),'LeaveTimeout');
-    const fresh=owner.begin('room',scope(2),()=>{});owner.activate(fresh,'{}');fresh.settle();finish();await flush();
-    assert.equal(disconnects,1);assert.equal(owner.state,'active');assert.strictEqual(owner.task,fresh);
+    let disposed=0;task.disposers.push(()=>disposed++);
+    task.object.disconnect=()=>{disconnects++;return new Promise((resolve,reject)=>finish=()=>{
+      if(rejectLate) reject(Error('late close'));
+      else {task.object.phase='disconnected';resolve();}
+    });};
+    const closed=owner.leave(scope(1));await flush();
+    const outcome=rejectLate?assert.rejects(closed,/late close/):closed;
+    await advance(20001);owner.continueAfterLeaveFailure(scope(1),'LeavePending');
+    assert.throws(()=>owner.begin('room',scope(2),()=>{}),/Busy/);
+    assert.equal(owner.state,'closing');assert.strictEqual(owner.task,task);assert.equal(disposed,0);
+    finish();await outcome;
+    assert.equal(disconnects,1);
+    assert.equal(owner.state,rejectLate?'active':'idle');
+    assert.equal(disposed,rejectLate?0:1);
+    if(rejectLate){
+      owner.continueAfterLeaveFailure(scope(1),'LeaveRetryable');
+      assert.throws(()=>owner.begin('room',scope(2),()=>{}),/AlreadyJoined/);
+      assert.strictEqual(owner.task,task);
+    }
   }
 });
-test('logger exceptions and reconnect wait do not prevent fallback cleanup or fresh creation',async()=>{
+test('logger exceptions do not prevent a retryable reconnect wait from settling',async()=>{
   const {owner,task,closes}=active();task.object.phase='reconnecting';
   task.object.logger={error(){throw Error('logger failed');}};owner.onLeaveFailure=()=>{throw Error('callback failed');};
-  const closed=owner.leave(scope(1));const rejected=assert.rejects(closed,/CloseUnconfirmed/);await flush();
-  owner.continueAfterLeaveFailure(scope(1),'native timeout');await rejected;
-  assert.equal(closes(),1);owner.begin('room',scope(2),()=>{});assert.equal(owner.state,'joining');
+  const closed=owner.leave(scope(1));const rejected=assert.rejects(closed,/LeaveTimeout/);await flush();
+  owner.continueAfterLeaveFailure(scope(1),'native timeout');
+  await advance(20001);await rejected;
+  assert.equal(closes(),0);assert.equal(owner.state,'active');
 });
 test('healthy pending leave still serializes and new join errors remain observable',async()=>{
   const {owner,task}=active();let finish;

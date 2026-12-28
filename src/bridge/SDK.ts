@@ -1,4 +1,4 @@
-import { currentScope, documentId, failure, inScope, lifecycle, Task } from "./Lifecycle";
+import { currentScope, documentId, failure, inScope, leaveFailure, lifecycle, Task } from "./Lifecycle";
 import { withDynamicConfigDefaults, splitNativeConfiguration, resolveNativeConfiguration } from "./DynamicConfigParameters";
 import { hookCreateElement } from '../utils/ImgError';
 import {CursorTool} from "@netless/cursor-tool";
@@ -612,7 +612,7 @@ class SDKBridge {
 
     leaveRoom = (callback: any) => {
         lifecycle.leave(currentScope()).then(() => callback(JSON.stringify({closed: true})),
-            error => callback(failure(error.message)));
+            error => callback(leaveFailure(error)));
     }
 
     observePreload = (config: NativeSDKConfigWithPresentation, callback: (value: string) => void) => {
@@ -898,10 +898,13 @@ class SDKBridge {
                     if (task.cancelled) throw new Error("Cancelled");
                     const roomLogger = (aRoom as unknown as { logger?: { info(message: string): void; error(message: string): void } }).logger;
                     roomLogger?.info("[Bridge] ApplianceMultiPlugin.getInstance start");
-                    const plugin = await ApplianceMultiPlugin.getInstance(manager, {
-                        options: preparedPluginOptions as any,
-                        callbacks: { onBackgroundImageLoadEvent: event => inScope(task.scope, () => postBackgroundImageLoadEvent(event)), onInitLoadingChange: event => inScope(task.scope, () => postApplianceInitLoadingChange(event)) },
-                    });
+                    const callbacks = {
+                        onBackgroundImageLoadEvent: (event: BackgroundImageLoadEvent) => inScope(task.scope, () => postBackgroundImageLoadEvent(event)),
+                        onInitLoadingChange: (event: ApplianceInitLoadingChangeInfo) => inScope(task.scope, () => postApplianceInitLoadingChange(event)),
+                        onNoteDrainError: roomCallbackHandler.onNoteDrainError,
+                        onViewStorageDeleteError: roomCallbackHandler.onViewStorageDeleteError,
+                    };
+                    const plugin = await ApplianceMultiPlugin.getInstance(manager, { options: preparedPluginOptions as any, callbacks });
                     disposers.push(async () => {
                         try { await plugin.destroy(); }
                         finally { if (window.appliancePlugin === plugin) window.appliancePlugin = undefined; }
