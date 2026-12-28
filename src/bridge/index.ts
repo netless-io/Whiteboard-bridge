@@ -115,7 +115,7 @@ export function scopedHandler(namespace: string, handler: any): any {
     return result;
 }
 lifecycle.onState = (scope, state) => inScope(scope, () => call("sdk.lifecycleState", { state }));
-lifecycle.onLeaveFailure = (scope, message) => inScope(scope, () => call("sdk.logger", { funName: "leaveRoomFailed", message, replacementPolicy: "continue" }));
+lifecycle.onLeaveFailure = (scope, message, code) => inScope(scope, () => call("sdk.logger", { funName: "leaveRoomFailed", message, code }));
 
 // pagehide means navigation actually happened (beforeunload may be cancelled).
 // Start real Room cleanup while JS is still runnable; Native can restore a fresh
